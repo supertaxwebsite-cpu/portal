@@ -1018,3 +1018,7 @@ button.mtag{cursor:pointer}
 /* Client query locked for staff without access */
 .qkind button.locked{opacity:.6;background:#f2f3f5}
 .cqlock{background:#fff6e8;border:1px solid #f3c47a;border-radius:10px;padding:10px 12px;font-size:14px}
+/* Client query email: attached files */
+.mfiles{display:flex;flex-wrap:wrap;gap:6px}
+.mfile{display:inline-flex;align-items:center;gap:6px;border:1px solid var(--line);border-radius:999px;padding:3px 6px 3px 10px;font-size:13px;background:#f7f9fc;max-width:100%}
+.mfile .link{padding:0 4px;text-decoration:none}

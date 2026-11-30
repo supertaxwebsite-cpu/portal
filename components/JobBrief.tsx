@@ -53,6 +53,7 @@ export default function JobBrief({ job, clientName, showInfo, meId, canAnswerAll
   const [missing, setMissing] = useState(false);
   const [ask, setAsk] = useState({ to: defaultTo ?? "", body: "" });
   const [askFile, setAskFile] = useState<File | null>(null);
+  const [mailFiles, setMailFiles] = useState<File[]>([]); // client query email: up to 15 files
   const [reply, setReply] = useState<Record<string, string>>({});
   const [replyFile, setReplyFile] = useState<Record<string, File | null>>({});
   const [busy, setBusy] = useState(false);
@@ -152,10 +153,11 @@ export default function JobBrief({ job, clientName, showInfo, meId, canAnswerAll
   async function sendClientEmail() {
     if (!mail.to.trim() || !mail.subject.trim() || !mail.body.trim()) { say("Fill in To, Subject and the message first.", true); return false; }
     setBusy(true);
-    const fileId = askFile ? await upload(askFile) : null;
-    if (fileId === false) { setBusy(false); return false; }
+    if (mailFiles.reduce((t, f) => t + f.size, 0) > 30 * 1024 * 1024) { say("The files add up to more than 30 MB. Send fewer files, or share a Dropbox link.", true); setBusy(false); return false; }
+    const fileIds: string[] = [];
+    for (const f of mailFiles) { const id = await upload(f); if (id === false) { setBusy(false); return false; } if (id) fileIds.push(id); }
     const r = await fetch(`/api/jobs/${job.id}/email`, { method: "POST", headers: { "content-type": "application/json" },
-      body: JSON.stringify({ to: mail.to, subject: mail.subject, body: mail.body, fileIds: fileId ? [fileId] : [], clientQuery: true, markQuery: false }) });
+      body: JSON.stringify({ to: mail.to, subject: mail.subject, body: mail.body, fileIds, clientQuery: true, markQuery: false }) });
     const d = await r.json().catch(() => ({}));
     setBusy(false);
     if (!r.ok) { say(d.error ?? "The email wasn't sent. Try again.", true); return false; }
@@ -200,6 +202,18 @@ export default function JobBrief({ job, clientName, showInfo, meId, canAnswerAll
     <input id={id} type="file" hidden onChange={(e) => onPick(e.target.files?.[0] ?? null)} />
     <button type="button" onClick={() => (document.getElementById(id) as HTMLInputElement | null)?.click()}>{f ? `📎 ${f.name}` : "Attach query sheet"}</button>
     {f ? <button type="button" className="link" onClick={() => onPick(null)}>Remove</button> : null}</>;
+
+  // Client query email: pick several files at once (or add more), up to MAX_MAIL_FILES.
+  const MAX_MAIL_FILES = 15;
+  const pickFiles = () => <>
+    <input id="q-mail-file" type="file" multiple hidden onChange={(e) => {
+      const add = Array.from(e.target.files ?? []); e.target.value = "";
+      const next = [...mailFiles, ...add];
+      if (next.length > MAX_MAIL_FILES) say(`Up to ${MAX_MAIL_FILES} files per email. The first ${MAX_MAIL_FILES} are attached.`, true);
+      setMailFiles(next.slice(0, MAX_MAIL_FILES));
+    }} />
+    <button type="button" disabled={mailFiles.length >= MAX_MAIL_FILES} onClick={() => (document.getElementById("q-mail-file") as HTMLInputElement | null)?.click()}>{mailFiles.length ? `📎 Add more (${mailFiles.length}/${MAX_MAIL_FILES})` : "Attach files"}</button></>;
+  const mailFileList = mailFiles.length ? <div className="mfiles">{mailFiles.map((f, i) => <span key={i} className="mfile">📄 {f.name}<button type="button" className="link" aria-label={`Remove ${f.name}`} onClick={() => setMailFiles(mailFiles.filter((_, k) => k !== i))}>✕</button></span>)}</div> : null;
 
   const lists = taskLists(job.service, checks.map((c) => c.item), { noSign: job.needs_signature === false });
   const items = lists.proc;
@@ -261,8 +275,9 @@ export default function JobBrief({ job, clientName, showInfo, meId, canAnswerAll
             <label className="f">To<input id="q-mail-to" type="text" value={mail.to} placeholder="client@example.com" onChange={(e) => setMail({ ...mail, to: e.target.value })} /></label>
             <label className="f">Subject<input id="q-mail-subject" type="text" value={mail.subject} onChange={(e) => setMail({ ...mail, subject: e.target.value })} /></label>
             <textarea id="q-mail-body" rows={9} value={mail.body} onChange={(e) => setMail({ ...mail, body: e.target.value })} />
-            <div className="row">{pickFile(setAskFile, askFile, "q-mail-file")}<span style={{ flex: 1 }} />
-              <button type="button" className="primary" disabled={busy || !mail.to.trim() || !mail.subject.trim() || !mail.body.trim()} onClick={async () => { if (await sendClientEmail()) { setAskFile(null); setAskOpen(false); setMail({ ready: null, to: "", subject: "", body: "", touched: false }); say(`Email sent to ${mail.to}. The job is now Query with client`); } }}>{busy ? "Sending…" : "Send email to client"}</button></div>
+            {mailFileList}
+            <div className="row">{pickFiles()}<span style={{ flex: 1 }} />
+              <button type="button" className="primary" disabled={busy || !mail.to.trim() || !mail.subject.trim() || !mail.body.trim()} onClick={async () => { if (await sendClientEmail()) { setMailFiles([]); setAskOpen(false); setMail({ ready: null, to: "", subject: "", body: "", touched: false }); say(`Email sent to ${mail.to}. The job is now Query with client`); } }}>{busy ? "Sending…" : "Send email to client"}</button></div>
             <span className="note">Sent from team@supertax.com.au with info@supertax.com.au copied in and the Supertax signature added at the bottom. When the client replies, it shows here on the job and you get a bell notification. Your timer stops and the job moves to Query with client, with a reminder if there&apos;s no reply in 2 days.</span>
             <div className="row cqout"><span className="note">Already asked the client outside the portal (phone, WhatsApp or your own email)?</span><button type="button" className="primary" disabled={busy} onClick={async () => { if (await postClientQuery("Asked the client outside the portal (phone, WhatsApp or own email)")) { setAskOpen(false); setMail({ ready: null, to: "", subject: "", body: "", touched: false }); say("Marked as sent to the client. The job is now Query with client and off your My jobs until they reply"); } }}>Mark query sent to client</button></div>
             </> : mail.ready === false || cqManual ? <>
