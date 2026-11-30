@@ -54,12 +54,25 @@ export async function POST(req: Request, { params }: Ctx) {
 
   // A reference on the subject and our own Message-ID let a reply find this job again.
   const ref = jobRef(id);
+  // A follow-up after the client replied goes as a reply in the same thread, with the last message quoted below.
+  let inReplyTo: string | undefined, references: string[] = [], quote = "";
+  if (b.thread) {
+    const { data: prev } = await admin.from("job_emails").select("message_id, from_addr, body, created_at, direction").eq("job_id", id).not("message_id", "is", null).order("created_at", { ascending: false }).limit(10);
+    const last = prev?.[0];
+    if (last?.message_id) {
+      inReplyTo = last.message_id as string;
+      references = [...new Set((prev ?? []).map((x) => x.message_id as string).reverse())].slice(-10);
+      const who = last.direction === "in" ? (last.from_addr as string) || "the client" : mailFrom();
+      const when = new Date(last.created_at as string).toLocaleString("en-AU", { timeZone: "Australia/Sydney", dateStyle: "medium", timeStyle: "short" });
+      quote = `<br><div style="font-family:Calibri,Carlito,Arial,sans-serif;font-size:11pt;color:#444">On ${esc(when)}, ${esc(who)} wrote:</div><blockquote style="margin:0 0 0 8px;border-left:2px solid #ccc;padding-left:8px;color:#555">${esc(String(last.body ?? "")).replace(/\r?\n/g, "<br>")}</blockquote>`;
+    }
+  }
   const fullSubject = REF_RE.test(subject) ? subject : `${subject} [${ref}]`;
   const domain = (mailFrom().split("@")[1] || "supertax.com.au").trim();
   const messageId = `<${crypto.randomUUID()}.${ref.toLowerCase()}@${domain}>`;
-  const html = `<div style="font-family:Calibri,Carlito,Arial,sans-serif;font-size:12pt;line-height:1.4;color:#000000">${esc(text).replace(/\r?\n/g, "<br>")}</div>${b.signature === false ? "" : signatureHtml()}`;
+  const html = `<div style="font-family:Calibri,Carlito,Arial,sans-serif;font-size:12pt;line-height:1.4;color:#000000">${esc(text).replace(/\r?\n/g, "<br>")}</div>${b.signature === false ? "" : signatureHtml()}${quote}`;
   try {
-    await sendMail({ to, cc, replyTo: mailFrom(), subject: fullSubject, html, files: b.signature === false ? files : [...files, signatureFile()], messageId });
+    await sendMail({ to, cc, replyTo: mailFrom(), subject: fullSubject, html, files: b.signature === false ? files : [...files, signatureFile()], messageId, inReplyTo, references });
   } catch (e) {
     return NextResponse.json({ error: (e as Error).message }, { status: 502 });
   }

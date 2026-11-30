@@ -145,11 +145,13 @@ export default function JobBrief({ job, clientName, showInfo, meId, canAnswerAll
       ]);
       const cl = (c.data as { email?: string | null; contact?: string | null } | null) ?? {};
       const first = (cl.contact ?? "").trim().split(/\s+/)[0] ?? "";
-      setMail({ ready: !!cfg.configured, to: (cl.email ?? "").trim(), touched: false,
-        subject: `${clientName} - ${svcLabel(job.service)} ${job.period} - information required`,
+      // The client has replied before: answer in the same email thread.
+      const last = inbound[inbound.length - 1];
+      setMail({ ready: !!cfg.configured, to: (last?.from_addr ?? cl.email ?? "").trim(), touched: false,
+        subject: last ? (/^re:/i.test(last.subject) ? last.subject : `Re: ${last.subject}`) : `${clientName} - ${svcLabel(job.service)} ${job.period} - information required`,
         body: `Hi ${first || "there"},\n\nTo complete your ${svcLabel(job.service)} for ${job.period}, could you please send us the following:\n\n1. \n\n` });
     })();
-  }, [askKind, askOpen, mail.ready, supabase, job.client_id, job.service, job.period, clientName]);
+  }, [askKind, askOpen, mail.ready, supabase, job.client_id, job.service, job.period, clientName, inbound]);
   async function sendClientEmail() {
     if (!mail.to.trim() || !mail.subject.trim() || !mail.body.trim()) { say("Fill in To, Subject and the message first.", true); return false; }
     setBusy(true);
@@ -157,7 +159,7 @@ export default function JobBrief({ job, clientName, showInfo, meId, canAnswerAll
     const fileIds: string[] = [];
     for (const f of mailFiles) { const id = await upload(f); if (id === false) { setBusy(false); return false; } if (id) fileIds.push(id); }
     const r = await fetch(`/api/jobs/${job.id}/email`, { method: "POST", headers: { "content-type": "application/json" },
-      body: JSON.stringify({ to: mail.to, subject: mail.subject, body: mail.body, fileIds, clientQuery: true, markQuery: false }) });
+      body: JSON.stringify({ to: mail.to, subject: mail.subject, body: mail.body, fileIds, clientQuery: true, markQuery: false, thread: inbound.length > 0 }) });
     const d = await r.json().catch(() => ({}));
     setBusy(false);
     if (!r.ok) { say(d.error ?? "The email wasn't sent. Try again.", true); return false; }
@@ -278,7 +280,7 @@ export default function JobBrief({ job, clientName, showInfo, meId, canAnswerAll
             {mailFileList}
             <div className="row">{pickFiles()}<span style={{ flex: 1 }} />
               <button type="button" className="primary" disabled={busy || !mail.to.trim() || !mail.subject.trim() || !mail.body.trim()} onClick={async () => { if (await sendClientEmail()) { setMailFiles([]); setAskOpen(false); setMail({ ready: null, to: "", subject: "", body: "", touched: false }); say(`Email sent to ${mail.to}. The job is now Query with client`); } }}>{busy ? "Sending…" : "Send email to client"}</button></div>
-            <span className="note">Sent from team@supertax.com.au with info@supertax.com.au copied in and the Supertax signature added at the bottom. When the client replies, it shows here on the job and you get a bell notification. Your timer stops and the job moves to Query with client, with a reminder if there&apos;s no reply in 2 days.</span>
+            <span className="note">{inbound.length ? <><b>Goes as a reply in the client&apos;s email thread</b>, with their last email quoted below. </> : null}Sent from team@supertax.com.au with info@supertax.com.au copied in and the Supertax signature added at the bottom. When the client replies, it shows here on the job and you get a bell notification. Your timer stops and the job moves to Query with client, with a reminder if there&apos;s no reply in 2 days.</span>
             <div className="row cqout"><span className="note">Already asked the client outside the portal (phone, WhatsApp or your own email)?</span><button type="button" className="primary" disabled={busy} onClick={async () => { if (await postClientQuery("Asked the client outside the portal (phone, WhatsApp or own email)")) { setAskOpen(false); setMail({ ready: null, to: "", subject: "", body: "", touched: false }); say("Marked as sent to the client. The job is now Query with client and off your My jobs until they reply"); } }}>Mark query sent to client</button></div>
             </> : mail.ready === false || cqManual ? <>
             <textarea id="q-ask-client" placeholder="What did you ask the client? e.g. Please send the bank statements for September and October." value={ask.body} onChange={(e) => setAsk({ ...ask, body: e.target.value })} />
