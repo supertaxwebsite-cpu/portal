@@ -34,7 +34,7 @@ export default function StaffHome({ supabase, meId, firstName, jobs: allJobs, cl
   /** "My jobs by status" strip, shown under the number tiles. */
   byStatus?: ReactNode;
 }) {
-  // Pay runs live on the Payroll tab, not here.
+  // Pay runs get their own box below the task list, not mixed into it.
   const jobs = allJobs.filter((j) => j.service !== "payroll");
   const [s, setS] = useState<Stats | null>(null);
   const [kind, setKind] = useState<Kind>("all");
@@ -85,7 +85,8 @@ export default function StaffHome({ supabase, meId, firstName, jobs: allJobs, cl
   const later = ordered.filter(isLater).sort((a, b) => (a.due_date ?? "").localeCompare(b.due_date ?? ""));
   const list = ordered.filter((j) => f(j) && !isPay(j));
   const shown = all ? list : list.slice(0, 10);
-  const payList = ordered.filter((j) => f(j) && isPay(j));
+  const payList = allJobs.filter(isPay).sort((a, b) => (a.id === running?.job_id ? -1 : b.id === running?.job_id ? 1 : 0)
+    || Number(over(b)) - Number(over(a)) || (a.due_date ?? "9999").localeCompare(b.due_date ?? "9999"));
 
   const daysTarget = workDaysSoFar();
   const openNotes = s?.notes?.length ?? 0;
@@ -165,7 +166,7 @@ export default function StaffHome({ supabase, meId, firstName, jobs: allJobs, cl
       <div style={{ marginTop: 16 }}>{byStatus}</div>
       {top}
       <div className="panel tasklist">
-        <div className="ph"><h2>Task list{payList.length || jobs.some(isPay) ? " · other jobs" : ""}</h2><span className="note">Time left turns amber within 2 days and red once overdue</span></div>
+        <div className="ph"><h2>Task list{payList.length ? " · other jobs" : ""}</h2><span className="note">Time left turns amber within 2 days and red once overdue</span></div>
         {!list.length ? <div className="empty"><strong>{jobs.length ? (payList.length ? "No other jobs in this list." : "Nothing in this list.") : "No open jobs assigned to you."}</strong>{jobs.length ? "Pick another filter above." : "Jobs assigned to you show here, ready to start."}</div> : (
           table(shown))}
         <div className="count">Showing {shown.length} of {list.length}{list.length > shown.length ? <> · <button type="button" className="link" onClick={() => setAll(true)}>show all</button></> : null} · click a task to open its job page</div>
@@ -201,10 +202,10 @@ export default function StaffHome({ supabase, meId, firstName, jobs: allJobs, cl
           {later.length > 8 ? <div className="count">Showing 8 of {later.length} · the rest are in Jobs</div> : null}
         </div>
       </div>
-      {jobs.some(isPay) ? <div className="panel tasklist paylist">
-        <div className="ph"><h2>Payroll <span className="pill info">{payList.length}</span></h2><span className="note">Your pay runs: timesheets in, process, review, super paid, then STP lodged</span>
+      {payList.length ? <div className="panel tasklist paylist" style={{ marginTop: 16 }}>
+        <div className="ph"><h2>My pay runs <span className="pill info">{payList.length}</span></h2><span className="note">Your pay runs: timesheets in, process, review, super paid, then STP lodged</span>
           <button type="button" onClick={onPayroll}>Open Payroll page</button></div>
-        {payList.length ? table(payList) : <div className="empty"><strong>No pay runs in this list.</strong>Pick another filter above.</div>}
+        {table(payList)}
       </div> : null}
       {children}
     </>
