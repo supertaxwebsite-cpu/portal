@@ -604,7 +604,9 @@ button.perm{cursor:pointer}
 .stattiles .panel{padding:14px 16px;display:flex;flex-direction:column;gap:6px;margin:0}
 .stattiles .lbl{font-size:13px;color:var(--muted)}
 .stattiles .val{font-family:var(--mono,ui-monospace,monospace);font-size:24px;font-weight:600}
-.stattiles .val.danger{color:var(--danger)}
+.stattiles .val.danger{color:var(--danger)}.stattiles .val.warn{color:var(--warn,#c77700)}.stattiles .ok{color:#2e7d32}.stattiles .danger{color:var(--danger)}
+.stattiles .dots{display:flex;flex-wrap:wrap;gap:3px}.stattiles .dots b{width:11px;height:11px;border-radius:3px;background:#5cb85c}.stattiles .dots b.late{background:var(--brand-orange,#f0a020)}
+.stattiles .tchips{display:flex;flex-wrap:wrap;gap:4px}.stattiles .tchips i{font-style:normal;font-size:11.5px;background:#fff3e0;color:#9a5b00;border-radius:10px;padding:1px 7px}
 .stattiles .val small{font-size:12.5px;color:var(--muted);font-weight:500;margin-left:6px}
 .stattiles .bar{display:block;height:7px;border-radius:4px;background:var(--surface-2);overflow:hidden}
 .stattiles .bar b{display:block;height:100%;background:linear-gradient(90deg,var(--brand-orange),#7fc24b)}
@@ -613,7 +615,12 @@ button.perm{cursor:pointer}
 .tasklist .runtxt{color:var(--ok);font-weight:600}
 .rank{display:inline-grid;place-items:center;width:24px;height:24px;border-radius:50%;background:var(--accent);color:#fff;font-size:12px;font-weight:700}
 .rank.hot{background:var(--danger)}
-@media (max-width:900px){.stattiles{grid-template-columns:repeat(2,minmax(0,1fr))}}
+.stattiles.six{grid-template-columns:repeat(6,minmax(0,1fr))}
+.stattiles .tilebtn{text-align:left;font:inherit;color:inherit;cursor:pointer;border:1px solid var(--line)}.stattiles .tilebtn:hover{border-color:var(--brand-blue,#1f6fb2)}.stattiles .tilebtn:disabled{cursor:default}.stattiles .seeall{color:var(--brand-blue,#1f6fb2);font-weight:600}
+.myrnbody{padding:14px 18px;max-height:70vh;overflow:auto}.myrntable{width:100%;border-collapse:collapse;font-size:13px}.myrntable th{text-align:left;font-weight:500;color:var(--muted);font-size:12px;padding:6px;border-bottom:1px solid var(--line)}
+.myrntable td{padding:8px 6px;border-bottom:1px solid var(--line);vertical-align:top}.myrntable tr.click{cursor:pointer}.myrntable tr.click:hover td{background:var(--surface-2)}.modal.myrn{max-width:940px}
+@media (max-width:1200px){.stattiles.six{grid-template-columns:repeat(3,minmax(0,1fr))}}
+@media (max-width:900px){.stattiles{grid-template-columns:repeat(2,minmax(0,1fr))}.stattiles.six{grid-template-columns:repeat(2,minmax(0,1fr))}}
 @media (max-width:520px){.stattiles{grid-template-columns:1fr}}
 /* Team attendance */
 button.ok{background:var(--ok);border-color:var(--ok);color:#fff}

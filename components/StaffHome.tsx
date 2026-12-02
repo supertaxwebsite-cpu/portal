@@ -3,6 +3,8 @@ import { useEffect, useState, type ReactNode } from "react";
 import type { createClient } from "@/lib/supabase/client";
 import type { Job, JobTimer } from "@/lib/types";
 import { ST, daysFrom, fmtDate, svcLabel, todayISO, isSigned } from "@/lib/domain";
+import { localMinutes, localTime, officeOf } from "@/lib/office";
+import { MyReviewNotes, type MyNote } from "./MyReviewNotes";
 
 type SB = ReturnType<typeof createClient>;
 const WEEK_TARGET = 6 * 8.25;
@@ -10,11 +12,16 @@ const hm = (h: number) => { const m = Math.round(h * 60); return `${Math.floor(m
 const elapsed = (from: string, now: number) => { const m = Math.max(0, Math.floor((now - Date.parse(from)) / 60000)); return `${Math.floor(m / 60)}:${String(m % 60).padStart(2, "0")}`; };
 const iso = (d: Date) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
 const monday = () => { const d = new Date(); d.setDate(d.getDate() - ((d.getDay() + 6) % 7)); return iso(d); };
-/** Working days (Mon to Sat) from the 1st of this month up to today. */
-const workDaysSoFar = () => { const t = new Date(); let n = 0; for (let d = 1; d <= t.getDate(); d++) if (new Date(t.getFullYear(), t.getMonth(), d).getDay() !== 0) n++; return n; };
 
 interface Note { id: string; job_id: string; severity: string; category: string; body: string; author_id: string | null; created_at: string }
-interface Stats { firstIn: string | null; daysAt: number; week: number; notes: Note[] | null }
+type YearNote = MyNote;
+interface Stats { firstIn: string | null; daysAt: number; week: number; notes: Note[] | null;
+  /** Days this month the first log-in was after the office late time (an approved late request doesn't count). */
+  late: { date: string; at: string }[];
+  /** Review notes raised against me since 1 January (null if review notes aren't switched on). */
+  yearNotes: YearNote[] | null;
+  /** Times a reviewer sent one of my jobs back since 1 January, and how many of those were this month. */
+  sentBack: { year: number; month: number } | null }
 type Kind = "all" | "overdue" | "iq" | "review" | "sign" | "notes";
 
 /** Staff home: today's log-in and suggested log-out, this month's numbers, and the task list, most urgent first. */
@@ -37,6 +44,7 @@ export default function StaffHome({ supabase, meId, firstName, jobs: allJobs, cl
   // Pay runs get their own box below the task list, not mixed into it.
   const jobs = allJobs.filter((j) => j.service !== "payroll");
   const [s, setS] = useState<Stats | null>(null);
+  const [showNotes, setShowNotes] = useState(false);
   const [kind, setKind] = useState<Kind>("all");
   const [all, setAll] = useState(false);
   const [now, setNow] = useState(() => Date.now());
@@ -45,17 +53,40 @@ export default function StaffHome({ supabase, meId, firstName, jobs: allJobs, cl
     let live = true;
     (async () => {
       const month = `${todayISO().slice(0, 7)}-01`;
-      const [a, e, rn] = await Promise.all([
+      const yearStart = new Date(`${todayISO().slice(0, 4)}-01-01T00:00:00`).toISOString();
+      const [a, e, rn, prof, lr, yn, sb] = await Promise.all([
         supabase.from("attendance").select("clock_in,work_date").eq("user_id", meId).gte("work_date", month).order("clock_in"),
         supabase.from("timesheet_entries").select("hours").eq("user_id", meId).gte("work_date", monday()).lte("work_date", todayISO()),
         supabase.from("review_notes").select("id,job_id,severity,category,body,author_id,created_at").eq("to_id", meId).eq("status", "open").order("created_at"),
+        supabase.from("profiles").select("work_location").eq("id", meId).maybeSingle(),
+        supabase.from("late_requests").select("work_date,status").eq("user_id", meId).gte("work_date", month),
+        supabase.from("review_notes").select("id,job_id,severity,category,body,status,created_at,fixed_by,author_id").eq("to_id", meId).gte("created_at", yearStart).order("created_at", { ascending: false }),
+        supabase.from("job_activity").select("job_id,created_at").eq("kind", "status").eq("from_value", "review").in("to_value", ["in_progress", "not_started", "waiting"]).gte("created_at", yearStart),
       ]);
       const att = (a.data as { clock_in: string; work_date: string }[] | null) ?? [];
       const last = att[att.length - 1];
       // Today's shift: the first log-in on the latest work day, if that day started in the last 16 hours.
       const first = last && now - Date.parse(last.clock_in) < 16 * 3600e3 ? att.find((x) => x.work_date === last.work_date)?.clock_in ?? null : null;
       const week = ((e.data as { hours: number }[] | null) ?? []).reduce((t, r) => t + (Number(r.hours) || 0), 0);
-      if (live) setS({ firstIn: first, daysAt: new Set(att.map((x) => x.work_date)).size, week, notes: rn.error ? null : (rn.data as Note[]) });
+      const office = officeOf(prof.data as { work_location?: string | null } | null);
+      const excused = new Set(((lr.data as { work_date: string; status: string }[] | null) ?? []).filter((x) => x.status === "approved").map((x) => x.work_date));
+      const firstOf = new Map<string, string>(); att.forEach((x) => { const f = firstOf.get(x.work_date); if (!f || x.clock_in < f) firstOf.set(x.work_date, x.clock_in); });
+      const late = [...firstOf.entries()].sort(([x], [y]) => x.localeCompare(y)).filter(([date, f]) => localMinutes(f, office) > office.lateAfter && !excused.has(date)).map(([date, at]) => ({ date, at: localTime(at, office) }));
+      // Sent back: a reviewer moved one of my jobs from Review back to a working stage.
+      const back = (sb.data as { job_id: string; created_at: string }[] | null) ?? [];
+      let sentBack: Stats["sentBack"] = null;
+      if (!sb.error) {
+        const ids = [...new Set(back.map((x) => x.job_id))];
+        const mine = new Set<string>();
+        for (let i = 0; i < ids.length; i += 200) {
+          const { data } = await supabase.from("jobs").select("id").eq("assignee_id", meId).in("id", ids.slice(i, i + 200));
+          ((data as { id: string }[] | null) ?? []).forEach((x) => mine.add(x.id));
+        }
+        const mb = back.filter((x) => mine.has(x.job_id));
+        sentBack = { year: mb.length, month: mb.filter((x) => x.created_at.slice(0, 7) === todayISO().slice(0, 7)).length };
+      }
+      if (live) setS({ firstIn: first, daysAt: firstOf.size, week, notes: rn.error ? null : (rn.data as Note[]), late,
+        yearNotes: yn.error ? null : (yn.data as YearNote[]), sentBack });
     })();
     return () => { live = false; };
     // Re-read when the running job changes: stopping a job adds time to the timesheet.
@@ -88,7 +119,6 @@ export default function StaffHome({ supabase, meId, firstName, jobs: allJobs, cl
   const payList = allJobs.filter(isPay).sort((a, b) => (a.id === running?.job_id ? -1 : b.id === running?.job_id ? 1 : 0)
     || Number(over(b)) - Number(over(a)) || (a.due_date ?? "9999").localeCompare(b.due_date ?? "9999"));
 
-  const daysTarget = workDaysSoFar();
   const openNotes = s?.notes?.length ?? 0;
 
   const sub = (j: Job) => {
@@ -154,15 +184,24 @@ export default function StaffHome({ supabase, meId, firstName, jobs: allJobs, cl
           <button key={k} type="button" className={kind === k ? "on" : undefined} onClick={() => setKind(k)}>{l} <i className={hot && n && kind !== k ? "hot" : undefined}>{n}</i></button>); })}</div>
       </div>
 
-      <div className="stattiles">
-        <div className="panel"><span className="lbl">Days at work this month</span><span className="val">{s ? s.daysAt : "…"} <small>of {daysTarget} working day{daysTarget === 1 ? "" : "s"}</small></span>
-          <i className="bar"><b style={{ width: `${s ? Math.min(100, (s.daysAt / Math.max(1, daysTarget)) * 100) : 0}%` }} /></i></div>
-        <div className="panel"><span className="lbl">Hours logged this week</span><span className="val">{s ? `${Number(s.week.toFixed(1))}h` : "…"}</span>
-          <span className="note">Target 49h 30m (Mon to Sat, 8h 15m a day){s ? ` · ${Math.round((s.week / WEEK_TARGET) * 100)}%` : ""}</span></div>
-        <div className="panel"><span className="lbl">Jobs completed this month</span><span className="val">{closedThisMonth}</span><span className="note">Last month {closedLastMonth}</span></div>
-        <div className="panel"><span className="lbl">Open review notes</span><span className={`val${openNotes ? " danger" : ""}`}>{s?.notes ? openNotes : "—"}</span>
-          <span className="note">{s && !s.notes ? "Review notes aren't switched on yet" : openNotes ? "Fix them before you resubmit" : "Nothing to fix"}</span></div>
+      <div className="stattiles six">
+        {(() => { const l = s?.late ?? []; return (
+          <div className="panel"><span className="lbl">Late coming</span><span className={`val${l.length > 2 ? " danger" : l.length ? " warn" : ""}`}>{s ? l.length : "…"} <small>day{l.length === 1 ? "" : "s"} this month</small></span>
+            <span className="note">{!s ? "" : l.length ? l.slice(-3).map((d) => `${fmtDate(d.date).replace(/ \d{4}$/, "")} (${d.at})`).join(", ") : "On time every day this month"}</span></div>); })()}
+        {(() => { const y = s?.yearNotes; const major = y?.filter((x) => x.severity === "major").length ?? 0; return (
+          <button type="button" className="panel tilebtn" disabled={!y} onClick={() => setShowNotes(true)}><span className="lbl">Review notes</span>
+            <span className={`val${major ? " danger" : y?.length ? " warn" : ""}`}>{!s ? "…" : y ? y.length : "—"}{major ? <small>· {major} major</small> : null}</span>
+            <span className="note">{!s ? "" : !y ? "Review notes aren't switched on yet" : <>This year{openNotes ? ` · ${openNotes} still open` : ""}{y.length ? <> · <span className="seeall">See all ›</span></> : null}</>}</span></button>); })()}
+        <div className="panel"><span className="lbl">Sent back from review</span><span className={`val${s?.sentBack?.year ? " warn" : ""}`}>{!s ? "…" : s.sentBack ? s.sentBack.year : "—"} <small>job{s?.sentBack?.year === 1 ? "" : "s"}</small></span>
+          <span className="note">{s?.sentBack ? `This year · ${s.sentBack.month} this month` : ""}</span></div>
+        <div className="panel"><span className="lbl">Pending jobs</span><span className="val">{allJobs.length}</span>
+          <span className="note">{allJobs.filter((j) => j.status === "not_started").length} not started · {allJobs.filter((j) => j.status === "in_progress").length} in progress</span></div>
+        {(() => { const od = allJobs.filter(over); const oldest = od.reduce((m, j) => Math.max(m, -daysFrom(j.due_date!)), 0); return (
+          <div className="panel"><span className="lbl">Overdue jobs</span><span className={`val${od.length ? " danger" : ""}`}>{od.length}</span>
+            <span className="note">{od.length ? `Oldest ${oldest} day${oldest === 1 ? "" : "s"} overdue` : "Nothing overdue"}</span></div>); })()}
+        <div className="panel"><span className="lbl">Completed this month</span><span className="val ok">{closedThisMonth}</span><span className="note">Last month {closedLastMonth}</span></div>
       </div>
+      {showNotes && s?.yearNotes ? <MyReviewNotes supabase={supabase} notes={s.yearNotes} personName={personName} clientLine={clientLine} onOpen={(j) => { setShowNotes(false); onOpen(j); }} onClose={() => setShowNotes(false)} /> : null}
       <div style={{ marginTop: 16 }}>{byStatus}</div>
       {top}
       <div className="panel tasklist">
