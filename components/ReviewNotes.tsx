@@ -47,22 +47,29 @@ function Attach({ id, file, onPick, label }: { id: string; file: File | null; on
 /** The reviewer's form inside the Review task: what's wrong, how serious, and a screenshot or file of the mistake. */
 export function ReviewNoteForm({ job, meId, supabase, personName, say }: { job: Job; meId: string; supabase: SB; personName: (id: string | null) => string; say: (m: string, e?: boolean) => void }) {
   const [v, setV] = useState({ severity: "minor" as ReviewNote["severity"], category: REVIEW_TYPES[0], body: "" });
+  const [done, setDone] = useState(false);
+  const [fixed, setFixed] = useState("");
   const [file, setFile] = useState<File | null>(null);
   const [busy, setBusy] = useState(false);
   const [open, setOpen] = useState(false);
   if (job.assignee_id === meId) return <p className="note" style={{ margin: "0 0 8px" }}>You prepared this job, so someone else should review it.</p>;
   async function add() {
-    if (!v.body.trim()) return;
+    if (!v.body.trim() || (done && !fixed.trim())) return;
     setBusy(true);
     const fileId = await uploadFile(supabase, job.id, meId, file, say);
     if (fileId === false) { setBusy(false); return; }
     const row: Record<string, unknown> = { job_id: job.id, author_id: meId, to_id: job.assignee_id, severity: v.severity, category: v.category, body: v.body.trim(), status: "open" };
     if (fileId) row.file_id = fileId;
+    if (done) { const now = new Date().toISOString(); Object.assign(row, { status: "cleared", fix_body: fixed.trim(), fixed_by: meId, fixed_at: now, cleared_by: meId, cleared_at: now }); }
     const { error } = await supabase.from("review_notes").insert(row);
     setBusy(false);
-    if (error) { say(fileId && MISSING_COL.test(error.message) ? "Attachments on review notes need a quick database update first (database-update-review-attachments.sql)." : `Not saved: ${error.message}`, true); return; }
-    say(`Review note sent to ${personName(job.assignee_id) || "the preparer"}`);
-    setV({ ...v, body: "" }); setFile(null); setOpen(false); changed(job.id);
+    if (error) {
+      say(fileId && MISSING_COL.test(error.message) ? "Attachments on review notes need a quick database update first (database-update-review-attachments.sql)."
+        : done && /row-level security|policy/i.test(error.message) ? "Already-fixed review notes need a quick database update first (database-update-review-already-fixed.sql)." : `Not saved: ${error.message}`, true);
+      return;
+    }
+    say(done ? `Review note saved as fixed. ${personName(job.assignee_id) || "The preparer"} gets an FYI.` : `Review note sent to ${personName(job.assignee_id) || "the preparer"}`);
+    setV({ ...v, body: "" }); setFile(null); setDone(false); setFixed(""); setOpen(false); changed(job.id);
   }
   if (!open) return <div className="row" style={{ marginBottom: 8 }}><button type="button" className="rnadd" onClick={() => setOpen(true)}>⚠ Add review note</button></div>;
   return <div className="qnew rnform">
@@ -72,10 +79,14 @@ export function ReviewNoteForm({ job, meId, supabase, personName, say }: { job: 
     </div>
     <textarea id="rn-body" placeholder="What's wrong? e.g. Fuel receipts without tax invoices claimed in full (G11 overstated by $1,240). You can paste a screenshot here." value={v.body}
       onChange={(e) => setV({ ...v, body: e.target.value })} onPaste={(e) => { const f = pastedFile(e); if (f) { e.preventDefault(); setFile(f); say("Screenshot attached"); } }} />
+    <label className="rndone"><input id="rn-done" type="checkbox" checked={done} onChange={(e) => setDone(e.target.checked)} /> I&apos;ve already fixed this</label>
+    {done ? <textarea id="rn-fixed" placeholder="What did you change? e.g. Reversed GST on 6 fuel receipts, G11 now $18,410" value={fixed} onChange={(e) => setFixed(e.target.value)} /> : null}
     <div className="row"><Attach id="rn-file" file={file} onPick={setFile} label="Attach screenshot or file" /><span style={{ flex: 1 }} />
-      <button type="button" className="link" onClick={() => { setOpen(false); setFile(null); }}>Cancel</button>
-      <button type="button" className="primary" disabled={busy || !v.body.trim() || !job.assignee_id} onClick={add}>{busy ? "Sending…" : "Send review note"}</button></div>
-    <span className="note">{job.assignee_id ? `${personName(job.assignee_id)} gets a notification, fixes it and marks it fixed. You then clear it or send it back.` : "Assign the job first so someone can fix it."}</span>
+      <button type="button" className="link" onClick={() => { setOpen(false); setFile(null); setDone(false); setFixed(""); }}>Cancel</button>
+      <button type="button" className="primary" disabled={busy || !v.body.trim() || !job.assignee_id || (done && !fixed.trim())} onClick={add}>{busy ? "Saving…" : done ? "Save as fixed" : "Send review note"}</button></div>
+    <span className="note">{!job.assignee_id ? "Assign the job first so the note goes against the right person." : done
+      ? `Saved straight away as Cleared with your fix. It still counts towards ${personName(job.assignee_id)}'s mistakes, and they get a notification to learn from it, with nothing to do.`
+      : `${personName(job.assignee_id)} gets a notification, fixes it and marks it fixed. You then clear it or send it back.`}</span>
   </div>;
 }
 

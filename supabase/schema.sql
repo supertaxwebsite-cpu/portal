@@ -3487,3 +3487,47 @@ create policy "master reads sign log" on public.sign_log for select using (publi
 -- Who can send client queries: one switch per team member. Everyone keeps access (default on).
 -- Adds one column. Changes no existing data. Safe to run more than once.
 alter table public.profiles add column if not exists can_send_client_query boolean not null default true;
+
+-- ===== Review notes the reviewer has already fixed =====
+-- A reviewer can raise a note that is saved straight away as Cleared, with their own fix on it.
+-- It still counts towards the preparer's mistakes, and the preparer gets an FYI notification.
+
+drop policy if exists "raise review notes" on public.review_notes;
+create policy "raise review notes" on public.review_notes for insert to authenticated
+  with check (public.is_active_member() and author_id = auth.uid()
+    and (status = 'open'
+      or (status = 'cleared' and fixed_by = auth.uid() and cleared_by = auth.uid() and length(trim(fix_body)) > 0))
+    and exists (select 1 from public.jobs j where j.id = job_id));
+
+create or replace function public.review_note_changed() returns trigger
+language plpgsql security definer set search_path = public as $$
+declare j public.jobs; label text; who uuid := coalesce(auth.uid(), new.author_id);
+begin
+  select * into j from public.jobs where id = new.job_id;
+  select coalesce(c.name, '') || ' · ' || j.period into label from public.clients c where c.id = j.client_id;
+  if tg_op = 'INSERT' and new.status = 'cleared' then
+    if new.to_id is not null and new.to_id <> who then
+      insert into public.notifications (user_id, actor_id, kind, job_id, service, body)
+      values (new.to_id, who, 'review_note', new.job_id, j.service, 'Already fixed · ' || coalesce(label, '') || ': ' || left(new.body, 160));
+    end if;
+    insert into public.job_activity (job_id, actor_id, kind, body)
+    values (new.job_id, who, 'comment', 'Review note (' || new.severity || ', ' || new.category || '), already fixed by the reviewer: ' || new.body || ' · Fix: ' || new.fix_body);
+  elsif tg_op = 'INSERT' then
+    if new.to_id is not null and new.to_id <> who then
+      insert into public.notifications (user_id, actor_id, kind, job_id, service, body)
+      values (new.to_id, who, 'review_note', new.job_id, j.service, coalesce(label, '') || ': ' || left(new.body, 160));
+    end if;
+    insert into public.job_activity (job_id, actor_id, kind, body)
+    values (new.job_id, who, 'comment', 'Review note (' || new.severity || ', ' || new.category || '): ' || new.body);
+  elsif new.status = 'fixed' and old.status = 'open' then
+    if new.author_id is not null and new.author_id <> who then
+      insert into public.notifications (user_id, actor_id, kind, job_id, service, body)
+      values (new.author_id, who, 'review_fixed', new.job_id, j.service, coalesce(label, '') || ': ' || left(new.fix_body, 160));
+    end if;
+    insert into public.job_activity (job_id, actor_id, kind, body) values (new.job_id, who, 'comment', 'Review note fixed: ' || new.fix_body);
+  elsif new.status = 'cleared' and old.status <> 'cleared' then
+    insert into public.job_activity (job_id, actor_id, kind, body) values (new.job_id, who, 'comment', 'Review note cleared: ' || left(new.body, 200));
+  end if;
+  return new;
+end $$;
+revoke all on function public.review_note_changed() from public, anon, authenticated;
