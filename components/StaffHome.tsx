@@ -4,6 +4,7 @@ import type { createClient } from "@/lib/supabase/client";
 import type { Job, JobTimer } from "@/lib/types";
 import { ST, daysFrom, fmtDate, svcLabel, todayISO, isSigned } from "@/lib/domain";
 import { localMinutes, localTime, officeOf } from "@/lib/office";
+import PayCards from "./PayCards";
 import { MyReviewNotes, type MyNote } from "./MyReviewNotes";
 
 type SB = ReturnType<typeof createClient>;
@@ -221,10 +222,10 @@ export default function StaffHome({ supabase, meId, firstName, jobs: allJobs, cl
               <td className="note">{fmtDate(n.created_at.slice(0, 10))}</td>
               <td>{j ? <button type="button" className="primary" onClick={() => onOpen(j)}>Fix</button> : null}</td></tr>); })}</tbody></table></div>
       </div> : null}
-      {payList.length ? <div className="panel tasklist paylist" style={{ marginTop: 16 }}>
+      {payList.length ? <div className="panel paygroup" style={{ marginTop: 16 }}>
         <div className="ph"><h2>My pay runs <span className="pill info">{payList.length}</span></h2><span className="note">Your pay runs: timesheets in, process, review, super paid, then STP lodged</span>
           <button type="button" onClick={onPayroll}>Open Payroll page</button></div>
-        {table(payList)}
+        <PayCards rows={payList} clientName={(id) => clientLine({ client_id: id } as Job)[0]} personName={personName} onOpen={onOpen} actions={action} runningId={running?.job_id ?? null} />
       </div> : null}
       <div className="grid2" style={{ marginTop: 16 }}>
         <div className="panel tasklist">

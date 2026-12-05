@@ -2,6 +2,7 @@
 import { useEffect, useMemo, useState } from "react";
 import type { Client, Job, JobTimer } from "@/lib/types";
 import { clientUpcoming, daysFrom, fmtDate } from "@/lib/domain";
+import PayCards from "./PayCards";
 
 const elapsed = (from: string, now: number) => { const m = Math.max(0, Math.floor((now - new Date(from).getTime()) / 60000)); return `${Math.floor(m / 60)}:${String(m % 60).padStart(2, "0")}`; };
 const at = (s?: string | null) => (s ? new Date(s).toLocaleString("en-AU", { weekday: "short", day: "numeric", month: "short", hour: "numeric", minute: "2-digit" }) : "");
@@ -86,22 +87,17 @@ export default function PayrollView({ jobs, clients, meId, canSignOff, clientNam
           <div className="quickpills">{PILLS.map(([k, l, f, hot]) => { const c = pay.filter(f).length; return (
             <button key={k} type="button" className={pill === k ? "on" : undefined} onClick={() => setPill(k)}>{l} <i className={hot && c ? "hot" : undefined}>{c}</i></button>); })}</div>
           <div className="panel" style={{ marginTop: 0 }}>
-            {!list.length ? <div className="empty"><strong>No pay runs here.</strong>Payroll jobs are created automatically on each client&apos;s pay day (set the pay frequency on the client), or add one with New payroll job.</div> : (
-              <div style={{ overflowX: "auto" }}><table className="jobtable paytable"><thead><tr><th>Client</th><th>Pay day</th><th>Steps</th><th>Assigned</th><th>Status</th><th></th></tr></thead>
-                <tbody>{list.map((j) => {
-                  const st = payStage(j);
-                  const on = running?.job_id === j.id;
-                  const prep = j.assignee_id === meId;
-                  const signer = canSignOff || j.reviewer_id === meId;
-                  const d = due(j);
-                  return (
-                    <tr key={j.id} className={on ? "running" : undefined}>
-                      <td className="client"><button className="link" style={{ color: "var(--fg)" }} onClick={() => onOpen(j)}>{clientName(j.client_id)}</button><div className="note">{freqOf(j.client_id)} · {j.period}</div></td>
-                      <td style={{ whiteSpace: "nowrap" }}>{j.due_date ? dayLabel(j.due_date) : "—"}<div className={`note ${st < 3 && d < 0 ? "danger" : st < 3 && d === 0 ? "warn" : "okc"}`}>{st === 3 ? `Finished ${fmtDate((j.stp_done_at ?? j.lodged_on ?? "").slice(0, 10))}` : d < 0 ? `${-d} day${d === -1 ? "" : "s"} overdue` : d === 0 ? "Today" : `${d} day${d === 1 ? "" : "s"} left`}</div></td>
-                      <td><div className="stagecell"><div className="stagedots">{[0, 1, 2].map((i) => <i key={i} className={i < st ? "d" : i === st ? "n" : ""} />)}</div><small>{STAGE[st]}</small></div></td>
-                      <td title={personName(j.assignee_id)}>{personName(j.assignee_id).split(" ")[0] || <span className="muted">Nobody</span>}</td>
-                      <td><span className={`pill ${["info", "warn", "warn", "ok"][st]}`}>{STAGE[st]}</span></td>
-                      <td><div className="row" style={{ justifyContent: "flex-end", flexWrap: "nowrap" }}>
+            {!list.length ? <div className="empty"><strong>No pay runs here.</strong>Payroll jobs are created automatically on each client&apos;s pay day (set the pay frequency on the client), or add one with New payroll job.</div> : (() => {
+              const groups: [string, string, Job[]][] = [
+                ["Overdue", "danger", list.filter((j) => payStage(j) < 3 && due(j) < 0)],
+                ["Today", "accent", list.filter((j) => payStage(j) < 3 && due(j) === 0)],
+                ["Next 14 days", "", list.filter((j) => payStage(j) < 3 && due(j) > 0 && due(j) <= 14)],
+                ["Later", "", list.filter((j) => payStage(j) < 3 && due(j) > 14)],
+                ["Finished in the last 7 days", "ok", list.filter((j) => payStage(j) === 3).sort((a, b) => (b.stp_done_at ?? b.lodged_on ?? "").localeCompare(a.stp_done_at ?? a.lodged_on ?? ""))],
+              ];
+              let n = 0;
+              const actions = (j: Job) => { const st = payStage(j); const on = running?.job_id === j.id; const prep = j.assignee_id === meId; const signer = canSignOff || j.reviewer_id === meId;
+                return <>
                         {st === 0 && prep ? <>
                           {on ? <><span className="timer mono">● {elapsed(running!.started_at, now)}</span><button disabled={busy} onClick={onStop}>Stop</button></> : <button disabled={busy} onClick={() => onStart(j)}>Start</button>}
                           <button className="primary" disabled={busy || (!!wasStarted && !wasStarted(j))} title={wasStarted && !wasStarted(j) ? "Press Start first" : undefined} onClick={() => onSubmit(j)}>Processed, send for sign-off</button>
@@ -110,21 +106,24 @@ export default function PayrollView({ jobs, clients, meId, canSignOff, clientNam
                         {st === 1 ? signer ? <button className="primary" disabled={busy} onClick={() => onStep(j, "super")}>Confirm super paid</button> : <span className="note">Waiting for super sign-off</span> : null}
                         {st === 2 ? signer ? <><button disabled={busy} onClick={() => onStep(j, "undo_super")}>Undo</button><button className="primary" disabled={busy} onClick={() => onStep(j, "stp")}>STP lodged, finish</button></> : <span className="note">Waiting for STP</span> : null}
                         {st === 3 ? <span className="pill ok" title={j.stp_done_at ? `STP lodged by ${personName(j.stp_done_by ?? null)}, ${at(j.stp_done_at)}` : undefined}>Finished</span> : null}
-                      </div></td>
-                    </tr>); })}</tbody></table></div>)}
+                      </>; };
+              return groups.map(([title, cls, js]) => { if (!js.length) return null; const startN = n; n += js.length; return (
+                <div key={title} className="paygroup">
+                  <div className="ph"><h2><span className={`dot ${cls}`} />{title}</h2><span className="note">{js.length} pay run{js.length === 1 ? "" : "s"}</span></div>
+                  <PayCards rows={js} start={startN} clientName={clientName} personName={personName} onOpen={onOpen} actions={actions} runningId={running?.job_id ?? null} />
+                </div>); });
+            })()}
             <div className="count">Steps: processed → super paid → STP lodged. Click a client name to open the pay run.</div>
           </div>
-          <div className="panel">
-            <div className="ph"><h2>Coming up in the next 30 days</h2><span className="note">{coming.length} pay run{coming.length === 1 ? "" : "s"} · each one is created automatically on its pay day</span></div>
-            {coming.length ? <div style={{ overflowX: "auto" }}><table className="jobtable paytable"><thead><tr><th>Pay day</th><th>Client</th><th>Frequency</th><th>Assigned</th><th></th></tr></thead>
-              <tbody>{coming.map((u) => (
-                <tr key={`${u.client.id}-${u.key}`}>
-                  <td style={{ whiteSpace: "nowrap" }}>{dayLabel(u.due)}<div className="note">{(() => { const n = daysFrom(u.due); return n === 0 ? "Today" : n === 1 ? "Tomorrow" : `In ${n} days`; })()}</div></td>
-                  <td className="client">{u.client.name}</td>
-                  <td>{u.client.payroll_freq ? `${u.client.payroll_freq[0].toUpperCase()}${u.client.payroll_freq.slice(1)}` : "—"}</td>
-                  <td title={personName(u.who)}>{(personName(u.who) || "").split(" ")[0] || <span className="muted">Nobody</span>}</td>
-                  <td style={{ textAlign: "right" }}><span className="pill">Auto-created</span></td>
-                </tr>))}</tbody></table></div>
+          <div className="panel paygroup coming">
+            <div className="ph"><h2><span className="dot" />Coming up in the next 30 days</h2><span className="note">{coming.length} pay run{coming.length === 1 ? "" : "s"} · each one is created automatically on its pay day</span></div>
+            {coming.length ? <ul className="paylist">{coming.map((u) => (
+              <li key={`${u.client.id}-${u.key}`} className="payrow future">
+                <span className="num">·</span>
+                <div className="paymain"><div className="t">{u.client.name}</div><div className="s">{u.period} · Will go to {personName(u.who) || "nobody (set it on the client)"}</div></div>
+                <span className="duechip"><b>Pay day {fmtDate(u.due)}</b><span>{(() => { const d = daysFrom(u.due); return d === 0 ? "today" : d === 1 ? "tomorrow" : `in ${d} days`; })()}</span></span>
+                <span className="note payact">{u.client.payroll_freq}</span>
+              </li>))}</ul>
               : <div className="empty">No automatic pay runs in the next 30 days. Set the pay frequency on a client to create them.</div>}
           </div>
         </div>
