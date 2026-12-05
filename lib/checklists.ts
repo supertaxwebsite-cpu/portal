@@ -189,19 +189,6 @@ const PAYROLL = {
     "STP receipt and final payslips saved in Files",
   ],
 };
-/** Pay runs with no client approval: after Review come two steps, Super paid then STP lodged. */
-const PAYROLL_SUPER = [
-  "Super worked out for every employee in this pay run",
-  "Super paid through the clearing house",
-  "Paid in time to reach the funds within 7 days of payday",
-  "Super payment receipt saved in Files",
-];
-const PAYROLL_STP = [
-  "Pay run finalised and payslips emailed to employees",
-  "Bank payment (ABA) file or pay summary sent to the client to pay wages",
-  "STP pay event lodged with the ATO and accepted",
-  "STP receipt and final payslips saved in Files",
-];
 const TPAR = {
   proc: ["Industry checked: building, cleaning, courier, road freight, IT, security or government grants", "Contractor payments listed from the ledger", "ABNs checked on the ABN lookup, names and addresses correct", "Amounts paid include GST where charged", "Totals agree to the ledger", "TPAR prepared (due 28 August)"],
 };
@@ -209,52 +196,99 @@ const IAS = {
   proc: ["PAYG instalment amount or rate checked against the ATO notice", "Instalment income worked out (if using the rate)", "Variation considered if income has changed", "PAYG withholding agrees to STP", "Compared with last period"],
 };
 
+/** The long lists used before December 2026. Only used so ticks against them don't switch a job to an older list. */
+const PREVIOUS: Record<string, string[]> = { bas: BAS, ias: IAS.proc, payroll: PAYROLL.proc, itr: ITR.proc, ctr: CTR.proc, trust: TRUST.proc, partnership: PARTNERSHIP.proc,
+  smsf: SMSF.proc, fin: FIN.proc, fbt: FBT.proc, tpar: TPAR.proc };
+
+// ---------- Trimmed lists (December 2026): only the steps that must not be missed ----------
+const MISSING = "Anything missing listed (raise a query for it)";
+const T_ITR = {
+  ir: ["Prior year return reviewed", "ATO pre-fill report downloaded", MISSING],
+  proc: ["Income agrees to the pre-fill and income statements", "Rental, business and capital gains checked (if any)", "Deductions checked against receipts", "Private health, Medicare and HELP checked", "Refund or payable compared with last year"],
+  review: ["Income and deductions supported", "Review notes cleared"],
+  sign: ["Refund or amount payable explained to the client", "Signed declaration saved in Files"],
+  lodge: ["Tax return lodged with the ATO", "Client told the refund or amount to pay and the due date"],
+};
+const T_CTR = {
+  ir: ["Prior year return and financial statements reviewed", "ATO portal checked (integrated client account and income tax account)", MISSING],
+  proc: ["Bank, loan and credit card accounts reconciled to 30 June", "GST reconciled to the BAS lodged", "Wages, PAYG withholding and super agree to STP (super paid on time)", "Depreciation and asset register updated", "Division 7A loans checked", "ATO accounts agree to the ledger", "Tax reconciliation, financial statements and return prepared"],
+  review: ["Financial statements and tax return agree", "Division 7A, losses and tax rate checked", "Review notes cleared"],
+  sign: ["Tax payable and due date explained to the client", "Signed declaration saved in Files"],
+  lodge: ["Company tax return lodged with the ATO", "Payment details (PRN and due date) sent to the client"],
+};
+const T_TRUST = {
+  ir: ["Prior year return and financial statements reviewed", "Trust deed checked (beneficiaries and vesting date)", MISSING],
+  proc: ["Bank and loan accounts reconciled to 30 June", "GST reconciled to the BAS lodged", "Distribution resolution made by 30 June", "Section 100A and Division 7A checked", "Beneficiary TFNs and distributions checked", "Financial statements, trust return and beneficiary statements prepared"],
+  review: ["Financial statements and tax return agree", "Distribution resolution matches the return", "Review notes cleared"],
+  sign: ["Distribution to each beneficiary explained to the trustee", "Signed declaration and minutes saved in Files"],
+  lodge: ["Trust tax return lodged with the ATO", "Each beneficiary's share sent for their own returns"],
+};
+const T_PART = {
+  ir: ["Prior year return and financial statements reviewed", "Partnership agreement checked (profit-sharing ratio)", MISSING],
+  proc: ["Bank and loan accounts reconciled to 30 June", "GST reconciled to the BAS lodged", "Net income split by the profit-sharing ratio", "Financial statements, partnership return and partner statements prepared"],
+  review: ["Profit split matches the agreement and partner statements", "Review notes cleared"],
+  sign: ["Each partner's share explained", "Signed declaration saved in Files"],
+  lodge: ["Partnership return lodged with the ATO", "Each partner's share sent for their own returns"],
+};
+const T_SMSF = {
+  ir: ["Prior year financials, audit report and return reviewed", "Bank and investment statements to 30 June received", MISSING],
+  proc: ["Bank and investment accounts reconciled to 30 June", "Contributions checked against the caps", "Pension minimum payments checked", "Market values at 30 June updated", "Financial statements, member statements and annual return prepared"],
+  audit: ["Sent to the auditor", "Every auditor query answered", "Audit report saved in Files"],
+  review: ["Financial statements, member statements and return agree", "Review notes cleared"],
+  sign: ["Trustee declarations and minutes prepared", "Signed documents saved in Files"],
+  lodge: ["SMSF annual return lodged with auditor details", "Supervisory levy and tax payable sent to the client"],
+};
+const T_FIN = { proc: ["Bank and loan accounts reconciled", "Balance sheet accounts reconciled", "Profit and loss compared with last year", "Statements and directors' declaration prepared"] };
+const T_FBT = {
+  proc: ["Cars worked out (statutory or logbook)", "Entertainment and other benefits worked out", "Employee contributions recorded", "FBT payable worked out and return prepared"],
+  lodge: ["FBT return lodged with the ATO", "FBT payable and due date sent to the client"],
+};
+const NONE = { ir: [] as string[], proc: [] as string[], review: [] as string[], audit: [] as string[], sign: [] as string[], lodge: [] as string[] };
+
 export const CHECKLISTS: Record<string, string[]> = {
-  bas: BAS,
-  ias: IAS.proc,
-  payroll: PAYROLL.proc,
-  bookkeeping: ["Bank feeds up to date", "Transactions coded", "Receipts and invoices matched", "Bank reconciled", "Queries listed for the client"],
-  itr: ITR.proc,
-  ctr: CTR.proc,
-  trust: TRUST.proc,
-  partnership: PARTNERSHIP.proc,
-  smsf: SMSF.proc,
-  fin: FIN.proc,
-  fbt: FBT.proc,
-  tpar: TPAR.proc,
+  bas: ["Bank accounts reconciled to statements", "Sales, purchases and GST coding checked", "PAYG withholding (W1, W2) agrees to STP", "Compared with last period, variances explained"],
+  ias: ["PAYG instalment amount or rate checked against the ATO notice", "PAYG withholding agrees to STP"],
+  payroll: [],
+  bookkeeping: ["Transactions coded", "Bank reconciled", "Queries listed for the client"],
+  itr: T_ITR.proc,
+  ctr: T_CTR.proc,
+  trust: T_TRUST.proc,
+  partnership: T_PART.proc,
+  smsf: T_SMSF.proc,
+  fin: T_FIN.proc,
+  fbt: T_FBT.proc,
+  tpar: ["Contractor payments listed from the ledger", "ABNs checked", "Totals agree to the ledger"],
   ato_payment: [] as string[],
-  sgc: ["Employees and quarters with late or missed super listed", "Shortfall, interest and admin fee worked out", "SGC statement lodged by the due date", "Client told the amount and how to pay", "Late payment offset recorded (if any)"],
+  sgc: ["Shortfall, interest and admin fee worked out", "SGC statement lodged by the due date", "Client told the amount and how to pay"],
   ato_comm: [] as string[],
   company_formation: [] as string[],
   other: [] as string[],
-  asic: ["Company statement reviewed", "Details updated with ASIC", "Annual fee paid or invoiced", "Solvency resolution signed"],
+  asic: ["Company statement reviewed", "Annual fee paid or invoiced", "Solvency resolution signed"],
 };
 
 /** First task on every job: look over what the client sent and get the data into the software. */
 export const IR_DEFAULT = [
   "All documents from the client received and checked",
-  "Bank statements uploaded into the accounting software",
-  "Bank transactions processed and coded",
-  "Anything missing listed (raise a query for it)",
+  MISSING,
 ];
-const REVIEW_DEFAULT = ["Workpapers and source documents checked", "Figures agree to the ledger and source documents", "Compared with last period, variances explained", "Review notes cleared"];
-const SIGN_DEFAULT = ["Documents and summary prepared for the client", "Amount payable or refund and due date explained", "Sent for signing", "Signed copy saved in Files"];
-const LODGE_DEFAULT = ["Lodged with the ATO", "Lodgment receipt saved in Files", "Payment or refund details sent to the client", "Next due date noted"];
-const BAS_LODGE = ["BAS lodged with the ATO", "Lodgment receipt saved in Files", "Amount payable, PRN and due date sent to the client"];
+const REVIEW_DEFAULT = ["Figures agree to the ledger and source documents", "Review notes cleared"];
+const SIGN_DEFAULT = ["Sent for signing", "Signed copy saved in Files"];
+const LODGE_DEFAULT = ["Lodged with the ATO", "Lodgment receipt saved in Files"];
+const BAS_LODGE = ["BAS lodged with the ATO", "Amount payable, PRN and due date sent to the client"];
 /** SMSF items that moved from Processing to the Audit step: ticking them before doesn't mean an old list. */
 const MOVED_TO_AUDIT = new Set(["Sent to the auditor", "Audit queries answered and audit report received"]);
 /** Jobs with no checklists at all. */
 export const NO_CHECKLIST = ["ato_payment", "ato_comm", "other"];
 interface Lists { ir: string[]; review: string[]; audit: string[]; sign: string[]; lodge: string[] }
 const TASKS: Record<string, Partial<Lists>> = {
-  ctr: CTR, itr: ITR, trust: TRUST, partnership: PARTNERSHIP, smsf: SMSF, fin: FIN, fbt: FBT,
+  ctr: T_CTR, itr: T_ITR, trust: T_TRUST, partnership: T_PART, smsf: T_SMSF, fbt: T_FBT,
   tpar: { lodge: ["TPAR lodged with the ATO", "Lodgment receipt saved in Files"] },
   bas: { lodge: BAS_LODGE }, ias: { lodge: BAS_LODGE },
-  payroll: PAYROLL,
+  // Pay runs: no checklist at any stage (they still move through Processing, Review, Super paid and STP lodged).
+  payroll: NONE,
 };
 // Nothing to tick on these jobs: just start, do the work and complete it.
 for (const k of NO_CHECKLIST) TASKS[k] = { ir: [], review: [], sign: [], lodge: [] };
-TASKS.fbt = { ...FBT, lodge: ["FBT return lodged with the ATO", "Lodgment receipt saved in Files", "FBT payable and due date sent to the client", "Next year's FBT instalments noted"] };
 
 /** Checklist keys: Initial review "IR: x", Review "RV: x", SMSF Audit "AU: x", Client signature "SG: x", Lodge "LG: x", Processing just "x". */
 export const KEY = { ir: (i: string) => `IR: ${i}`, review: (i: string) => `RV: ${i}`, audit: (i: string) => `AU: ${i}`, sign: (i: string) => `SG: ${i}`, lodge: (i: string) => `LG: ${i}` };
@@ -266,10 +300,11 @@ export function taskLists(service: string, ticked: string[] = [], opts: { noSign
   const has = new Set(ticked.map(plain));
   let proc = CHECKLISTS[service] ?? [];
   const old = LEGACY[service];
-  if (old && old.some((i) => has.has(i) && !proc.includes(i) && !MOVED_TO_AUDIT.has(i))) proc = old;
+  const prev = new Set(PREVIOUS[service] ?? []);
+  if (old && old.some((i) => has.has(i) && !proc.includes(i) && !prev.has(i) && !MOVED_TO_AUDIT.has(i))) proc = old;
   let ir = t.ir ?? IR_DEFAULT;
-  if (ir !== IR_DEFAULT && IR_DEFAULT.some((i) => has.has(KEY.ir(i)) && !ir.includes(i))) ir = IR_DEFAULT;
-  if (service === "payroll" && opts.noSign) return { ir, proc, review: t.review ?? REVIEW_DEFAULT, audit: [], sign: PAYROLL_SUPER, lodge: PAYROLL_STP };
+  if (service !== "payroll" && ir !== IR_DEFAULT && IR_DEFAULT.some((i) => has.has(KEY.ir(i)) && !ir.includes(i))) ir = IR_DEFAULT;
+  if (service === "payroll" && opts.noSign) return { ir, proc, review: t.review ?? REVIEW_DEFAULT, audit: [], sign: [], lodge: [] };
   return { ir, proc, review: t.review ?? REVIEW_DEFAULT, audit: t.audit ?? [], sign: t.sign ?? SIGN_DEFAULT, lodge: t.lodge ?? LODGE_DEFAULT };
 }
 /** Jobs done in steps: each step has its own checklist. */
