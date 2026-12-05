@@ -221,6 +221,11 @@ export default function StaffHome({ supabase, meId, firstName, jobs: allJobs, cl
               <td className="note">{fmtDate(n.created_at.slice(0, 10))}</td>
               <td>{j ? <button type="button" className="primary" onClick={() => onOpen(j)}>Fix</button> : null}</td></tr>); })}</tbody></table></div>
       </div> : null}
+      {payList.length ? <div className="panel tasklist paylist" style={{ marginTop: 16 }}>
+        <div className="ph"><h2>My pay runs <span className="pill info">{payList.length}</span></h2><span className="note">Your pay runs: timesheets in, process, review, super paid, then STP lodged</span>
+          <button type="button" onClick={onPayroll}>Open Payroll page</button></div>
+        {table(payList)}
+      </div> : null}
       <div className="grid2" style={{ marginTop: 16 }}>
         <div className="panel tasklist">
           <div className="ph"><h2>Unassigned jobs I can take <span className="pill info">{unassigned.length}</span></h2></div>
@@ -241,11 +246,6 @@ export default function StaffHome({ supabase, meId, firstName, jobs: allJobs, cl
           {later.length > 8 ? <div className="count">Showing 8 of {later.length} · the rest are in Jobs</div> : null}
         </div>
       </div>
-      {payList.length ? <div className="panel tasklist paylist" style={{ marginTop: 16 }}>
-        <div className="ph"><h2>My pay runs <span className="pill info">{payList.length}</span></h2><span className="note">Your pay runs: timesheets in, process, review, super paid, then STP lodged</span>
-          <button type="button" onClick={onPayroll}>Open Payroll page</button></div>
-        {table(payList)}
-      </div> : null}
       {children}
     </>
   );
