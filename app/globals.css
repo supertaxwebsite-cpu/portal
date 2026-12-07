@@ -717,6 +717,8 @@ ol.tasks{list-style:none;margin:0;padding:0}
 .taskhead.done .tdot{background:var(--ok);border-color:var(--ok);color:#fff}
 .taskhead.now{background:color-mix(in srgb,var(--accent) 7%,transparent)}
 .taskhead.now .tdot{border-color:var(--accent);color:var(--accent)}
+.taskhead.readylodge{background:var(--ok-soft);box-shadow:inset 4px 0 0 var(--ok)}.taskhead.readylodge .tdot{border-color:var(--ok);color:var(--ok)}.taskhead.readylodge .tks b{color:var(--ok);font-weight:600}
+.taskhead .rlpill{margin-left:8px;text-transform:none;letter-spacing:0;font-size:12px;vertical-align:middle}
 .task.later .taskhead{opacity:.6}
 .task.iq .taskhead{background:var(--danger-soft)}.task.iq .tdot{border-color:var(--danger);color:var(--danger)}
 .task.iq.answered .taskhead{background:var(--surface-2)}.task.iq.answered .tdot{border-color:var(--ok);color:var(--ok)}

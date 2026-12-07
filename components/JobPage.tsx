@@ -198,10 +198,12 @@ export default function JobPage({ job, client, meId, team, canAnswerAll, canDele
       </div></div>;
   };
   const head = (i: number) => { const r = rows[i]; const cls = i < stage ? "done" : i === stage ? "now" : "";
-    return <div className={`taskhead ${cls}`}>
+    // The client has signed and this is the Lodge task: make it stand out.
+    const lodgeReady = signed && open && i === stage && i === rows.length - 1;
+    return <div className={`taskhead ${cls}${lodgeReady ? " readylodge" : ""}`}>
       <span className="tdot">{i < stage ? "✓" : ""}</span>
-      <div style={{ minWidth: 0, flex: 1 }}><div className="tkt">{r.t}{r.who ? ` · ${personName(r.who)}${r.who === meId ? " (you)" : ""}` : ""}</div>
-        <div className="tks">{i === stage && on ? <span className="runtxt">● Running · </span> : null}{r.s}</div></div>
+      <div style={{ minWidth: 0, flex: 1 }}><div className="tkt">{r.t}{r.who ? ` · ${personName(r.who)}${r.who === meId ? " (you)" : ""}` : ""}{lodgeReady ? <span className="pill ok rlpill">Ready to lodge</span> : null}</div>
+        <div className="tks">{i === stage && on ? <span className="runtxt">● Running · </span> : null}{lodgeReady ? <b>The client has signed. Lodge it, tick the checklist, then press Lodged.</b> : r.s}</div></div>
       {stageHrs[i] ? <span className="tasktime mono" title="Time logged on this task">{hm(stageHrs[i])}</span> : null}
       <div className="row jsact">
         {i === stage && open && !readOnly ? actions(i) : null}
