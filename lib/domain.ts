@@ -50,6 +50,8 @@ export const isOpen = (status: string) => ST[status]?.open !== false;
  *  so no more "client hasn't signed" reminders go out. The Lodge step then closes it. */
 export const SIGNED_MARK = "2999-12-31T00:00:00.000Z";
 export const isSigned = (j: { status: string; sign_reminded_at?: string | null }) => j.status === "sent_for_sign" && !!j.sign_reminded_at && j.sign_reminded_at.startsWith("2999");
+/** The status as people see it: a signed job (Sent for sign + signed mark) shows as Ready to lodge. */
+export const statusOf = (j: { status: string; sign_reminded_at?: string | null }) => isSigned(j) ? { label: "Ready to lodge", cls: "ok" } : { label: ST[j.status]?.label ?? j.status, cls: ST[j.status]?.cls ?? "" };
 
 export const ENTITIES = ["Individual", "Sole trader", "Company", "Trust", "Partnership", "SMSF", "Other"];
 export const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];

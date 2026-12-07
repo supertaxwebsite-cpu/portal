@@ -6,7 +6,7 @@ import { periodOptions, clientUpcoming,
   ENTITIES, PRACTICES, practicesFor, periodFY, DEFAULT_PRACTICE, practiceOf, STAFF_CANT_PICK, NO_SIGN_SERVICES, SUBMITTED_LOCK_MSG, staffSubmittedLock, SERVICES, STATUSES, statusesFor, ST, SVC, currentFY, daysFrom, fmtDate, isOpen,
   RELATIONS, relationText, clientGroup,
   periodLabel, projectedWork, roleLabel, suggestDue, svcLabel, todayISO, type PeriodInput,
-  isSigned, SIGNED_MARK, industryLabel, industryHint, dropboxRel, copyDropboxPath, DROPBOX_ROOT,
+  isSigned, SIGNED_MARK, industryLabel, industryHint, dropboxRel, copyDropboxPath, DROPBOX_ROOT, statusOf,
 } from "@/lib/domain";
 import SignOutButton from "./SignOutButton";
 import IdleSignOut from "./IdleSignOut";
@@ -625,9 +625,9 @@ export default function Workspace({ me, viewer, onViewAs }: {
   /** Where a job is in its life: preparation, review, signing, lodged. */
   const STAGE_NAMES = ["Preparation", "Review", "Signing", "Lodged"];
   const stageOf = (j: Job) => (!isOpen(j.status) || isSigned(j) ? 3 : j.status === "review" ? 1 : j.status === "to_lodge" || j.status === "sent_for_sign" ? 2 : 0);
-  const Stage = ({ j }: { j: Job }) => { const s = stageOf(j); const lbl = ST[j.status]?.label ?? ""; return (
+  const Stage = ({ j }: { j: Job }) => { const s = stageOf(j); const lbl = statusOf(j).label; return (
     <div className="stagecell" title={`Stage ${s + 1} of 4: ${STAGE_NAMES[s]}`}><div className="stagedots">{STAGE_NAMES.map((n, i) => <i key={n} className={i < s || (s === 3) ? "d" : i === s ? "n" : ""} />)}</div>
-      <small>{s === 0 && j.status !== "in_progress" && j.status !== "not_started" ? lbl : j.status === "done" ? "Completed" : STAGE_NAMES[s]}</small></div>); };
+      <small>{isSigned(j) ? "Ready to lodge" : s === 0 && j.status !== "in_progress" && j.status !== "not_started" ? lbl : j.status === "done" ? "Completed" : STAGE_NAMES[s]}</small></div>); };
   const TimeLeft = ({ j }: { j: Job }) => {
     if (!isOpen(j.status)) return <div className="tleft ok"><b>{j.status === "done" ? "Completed" : "Lodged"}</b><small>{j.lodged_on ? fmtDate(j.lodged_on) : ""}</small></div>;
     if (isSigned(j)) return <div className="tleft ok"><b>Signed, to lodge</b><small>{j.due_date ? `Due ${fmtDate(j.due_date)}` : ""}</small></div>;
@@ -637,7 +637,7 @@ export default function Workspace({ me, viewer, onViewAs }: {
     const cls = d < 0 ? "danger" : d <= 7 ? "warn" : "ok";
     return <div className={`tleft ${cls}`}><b>{d < 0 ? `${-d} day${d === -1 ? "" : "s"} overdue` : d === 0 ? "Due today" : `${d} day${d === 1 ? "" : "s"} left`}</b><small>{fmtDate(j.due_date)}</small></div>;
   };
-  const statusCls = (j: Job) => { const s = ST[j.status] ?? ST.not_started; return s.open && j.due_date && daysFrom(j.due_date) < 0 ? "danger" : s.cls; };
+  const statusCls = (j: Job) => { if (isSigned(j)) return "ok"; const s = ST[j.status] ?? ST.not_started; return s.open && j.due_date && daysFrom(j.due_date) < 0 ? "danger" : s.cls; };
   // Staff can be limited to creating clients only for their own practices, or not at all.
   const canCreateClient = me.role === "master" || me.can_create_clients !== false;
   // Who may create jobs, and for which services / client types (undefined: no limit).
@@ -650,9 +650,9 @@ export default function Workspace({ me, viewer, onViewAs }: {
   const closedFor = (j: Job) => !isOpen(j.status) && !isMaster;
   // Staff never set a status by hand: it moves on its own as they work through the job's tasks.
   const StatusSelect = ({ j }: { j: Job }) => me.role === "staff"
-    ? <span className={`pill status ${statusCls(j)}`} title="The status changes on its own as the job's tasks are done">{ST[j.status]?.label ?? j.status}</span> : (
+    ? <span className={`pill status ${statusCls(j)}`} title="The status changes on its own as the job's tasks are done">{statusOf(j).label}</span> : (
     <select className={`status ${statusCls(j)}`} id={`st-${j.id}`} aria-label="Status" value={j.status} disabled={closedFor(j) || staffSubmitted(j) || staffNotStarted(j)} title={closedFor(j) ? "Only a master admin can change a lodged or completed job" : staffSubmitted(j) ? SUBMITTED_LOCK_MSG : staffNotStarted(j) ? "Not started yet. The person it's assigned to presses Start first, then the status can change" : undefined} onChange={(e) => ((me.role === "staff" || (me.role === "manager" && j.assignee_id === me.id)) && e.target.value === "review" ? submitForReview(j) : setStatus(j, e.target.value as StatusId))}>
-      {statusesFor(j.service).map((s) => <option key={s.id} value={s.id} disabled={me.role === "staff" && ((STAFF_CANT_PICK.has(s.id) && j.reviewer_id !== me.id) || (s.id === "client_query" && me.can_send_client_query === false)) && s.id !== j.status}>{s.label}</option>)}
+      {statusesFor(j.service).map((s) => <option key={s.id} value={s.id} disabled={me.role === "staff" && ((STAFF_CANT_PICK.has(s.id) && j.reviewer_id !== me.id) || (s.id === "client_query" && me.can_send_client_query === false)) && s.id !== j.status}>{s.id === "sent_for_sign" && isSigned(j) ? "Ready to lodge (client signed)" : s.label}</option>)}
     </select>
   );
 

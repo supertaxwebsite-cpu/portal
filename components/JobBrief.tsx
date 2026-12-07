@@ -4,7 +4,7 @@ import type { MouseEvent as RMouseEvent, ReactNode } from "react";
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { createClient } from "@/lib/supabase/client";
 import type { Job, Person } from "@/lib/types";
-import { svcLabel, ST, fmtDate, daysFrom } from "@/lib/domain";
+import { svcLabel, ST, statusOf, fmtDate, daysFrom } from "@/lib/domain";
 import { KEY, STEPS, taskLists } from "@/lib/checklists";
 import { useAskClient } from "@/lib/askClient";
 import ReviewNotes from "./ReviewNotes";
@@ -426,7 +426,7 @@ export default function JobBrief({ job, clientName, showInfo, meId, canAnswerAll
         <strong>{clientName}</strong><span>{svcLabel(job.service)} {job.period}</span>
         <span className={d !== null && d < 0 ? "danger" : ""}>Due {job.due_date ? fmtDate(job.due_date) : "not set"}{d !== null && d < 0 ? ` (${-d} days overdue)` : ""}</span>
         {job.priority === "high" ? <span className="pill danger">High priority</span> : null}
-        <span className={`pill ${ST[job.status]?.cls ?? ""}`}>{ST[job.status]?.label ?? job.status}</span>
+        <span className={`pill ${statusOf(job).cls}`}>{statusOf(job).label}</span>
         <span className="note">Assigned {personName(job.assignee_id) || "nobody"} · Reviewer {personName(job.reviewer_id ?? null) || "none"}{job.needs_signature === false ? " · No client signature needed" : ""}</span>
       </div> : null}
       {showInfo && job.notes?.trim() ? <div className="briefnotes"><span className="lbl2">Notes from your manager</span><div>{job.notes}</div></div> : null}

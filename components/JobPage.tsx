@@ -3,7 +3,7 @@ import { Fragment, useCallback, useEffect, useState, type ReactNode } from "reac
 import { useAskClient } from "@/lib/askClient";
 import type { createClient } from "@/lib/supabase/client";
 import type { AuditQuery, Client, Job, JobTimer, Person } from "@/lib/types";
-import { ST, daysFrom, fmtDate, isOpen, practiceOf, svcLabel, isSigned, industryLabel, AUDIT_STATUSES, copyDropboxPath, DROPBOX_ROOT } from "@/lib/domain";
+import { ST, statusOf, daysFrom, fmtDate, isOpen, practiceOf, svcLabel, isSigned, industryLabel, AUDIT_STATUSES, copyDropboxPath, DROPBOX_ROOT } from "@/lib/domain";
 import { STEPS, checklistFor, NO_CHECKLIST } from "@/lib/checklists";
 import JobBrief, { type PrepRow, type StageLists } from "./JobBrief";
 import JobFiles from "./JobFiles";
@@ -254,7 +254,7 @@ export default function JobPage({ job, client, meId, team, canAnswerAll, canDele
       <div className="jobhero">
         <div className="row" style={{ justifyContent: "space-between", alignItems: "flex-start" }}>
           <h1>{client?.name ?? "Deleted client"} <span>· {svcLabel(job.service)} {job.period}</span></h1>
-          <div className="row"><span className={`pill ${st?.cls ?? ""}`}>{st?.label ?? job.status}</span>{!readOnly ? <button type="button" onClick={() => onEdit()}>✎ Edit job</button> : null}</div>
+          <div className="row"><span className={`pill ${statusOf(job).cls}`}>{statusOf(job).label}</span>{!readOnly ? <button type="button" onClick={() => onEdit()}>✎ Edit job</button> : null}</div>
         </div>
         <div className="facts">
           <span>Practice <b>{practiceOf(client)}</b></span><span>Entity <b>{client?.entity ?? "—"}</b></span><span>{industryLabel(client?.entity)} <b>{client?.industry || <span className="note">not set</span>}</b></span>

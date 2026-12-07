@@ -2,7 +2,7 @@
 import { useEffect, useState, type ReactNode } from "react";
 import type { createClient } from "@/lib/supabase/client";
 import type { Job, JobTimer } from "@/lib/types";
-import { ST, daysFrom, fmtDate, svcLabel, todayISO, isSigned } from "@/lib/domain";
+import { ST, statusOf, daysFrom, fmtDate, svcLabel, todayISO, isSigned } from "@/lib/domain";
 import { localMinutes, localTime, officeOf } from "@/lib/office";
 import PayCards from "./PayCards";
 import { MyReviewNotes, type MyNote } from "./MyReviewNotes";
@@ -136,7 +136,7 @@ export default function StaffHome({ supabase, meId, firstName, jobs: allJobs, cl
       return `${j.status === "client_query" ? "Query sent to the client" : "Sent for signing"} ${d ? `${d} day${d === 1 ? "" : "s"} ago` : "today"}${d >= 2 ? ": follow up" : ""}`;
     }
     const n = noteJobs.has(j.id) ? (s?.notes ?? []).filter((x) => x.job_id === j.id).length : 0;
-    return `${wasStarted(j) ? ST[j.status]?.label ?? "" : "Not started yet"}${n ? ` · ${n} review note${n === 1 ? "" : "s"} to fix` : ""}`;
+    return `${wasStarted(j) ? statusOf(j).label : "Not started yet"}${n ? ` · ${n} review note${n === 1 ? "" : "s"} to fix` : ""}`;
   };
   const due = (j: Job) => {
     if (!j.due_date) return <div className="tleft"><b className="muted">No due date</b></div>;
@@ -170,7 +170,7 @@ export default function StaffHome({ supabase, meId, firstName, jobs: allJobs, cl
                   <td><button type="button" className="link jobname" onClick={() => onOpen(j)}>{svcLabel(j.service)} {j.period}{isReview(j) ? " · Review" : ""}</button>
                     <div className="note">{sub(j)}</div></td>
                   <td>{due(j)}</td>
-                  <td>{isPay(j) && j.status === "to_lodge" ? <span className="pill warn">{j.super_done_at ? "STP to lodge" : "Super to pay"}</span> : showStatus(j) ? statusEl(j) : <span className={`pill ${ST[j.status]?.cls ?? ""}`}>{ST[j.status]?.label ?? j.status}</span>}</td>
+                  <td>{isPay(j) && j.status === "to_lodge" ? <span className="pill warn">{j.super_done_at ? "STP to lodge" : "Super to pay"}</span> : showStatus(j) ? statusEl(j) : <span className={`pill ${statusOf(j).cls}`}>{statusOf(j).label}</span>}</td>
                   <td><span className={`rank${over(j) ? " hot" : ""}`} title={j.priority === "high" ? "High priority" : undefined}>{r}</span>{j.priority === "high" ? <span className="pill danger" style={{ marginLeft: 6 }}>High</span> : null}</td>
                   <td><div className="row" style={{ justifyContent: "flex-end", flexWrap: "nowrap" }}>{action(j)}</div></td>
                 </tr>); })}</tbody></table>
