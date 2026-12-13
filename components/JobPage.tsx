@@ -3,7 +3,7 @@ import { Fragment, useCallback, useEffect, useState, type ReactNode } from "reac
 import { useAskClient } from "@/lib/askClient";
 import type { createClient } from "@/lib/supabase/client";
 import type { AuditQuery, Client, Job, JobTimer, Person } from "@/lib/types";
-import { ST, statusOf, daysFrom, fmtDate, isOpen, practiceOf, svcLabel, isSigned, industryLabel, AUDIT_STATUSES, copyDropboxPath, DROPBOX_ROOT } from "@/lib/domain";
+import { ST, statusOf, daysFrom, fmtDate, isOpen, practiceOf, svcLabel, isSigned, industryLabel, AUDIT_STATUSES, copyDropboxPath, DROPBOX_ROOT, clientQueryAllowed } from "@/lib/domain";
 import { STEPS, checklistFor, NO_CHECKLIST } from "@/lib/checklists";
 import JobBrief, { type PrepRow, type StageLists } from "./JobBrief";
 import JobFiles from "./JobFiles";
@@ -277,7 +277,7 @@ export default function JobPage({ job, client, meId, team, canAnswerAll, canDele
           <span style={{ flex: 1 }} />
           {client?.dropbox_path ? <button type="button" className="dbxbtn" title={`${DROPBOX_ROOT}\\${client.dropbox_path}`} onClick={() => copyDropboxPath(client.dropbox_path ?? "", say)}>📂 Copy folder path</button>
             : client && !readOnly && onEditClient ? <button type="button" title="Save this client's Dropbox folder path, so anyone can open it from their jobs" onClick={() => onEditClient(client)}>📂 Add folder path</button> : null}
-          {!readOnly && askClient.ok ? <button type="button" onClick={() => onEdit("email")}>✉ Email client</button> : null}
+          {!readOnly && askClient.ok && clientQueryAllowed(client) ? <button type="button" onClick={() => onEdit("email")}>✉ Email client</button> : null}
           <button type="button" onClick={() => go("jp-files")}>📎 Files</button>
         </div>
       </div>
@@ -306,7 +306,7 @@ export default function JobPage({ job, client, meId, team, canAnswerAll, canDele
                   <div className="row" style={{ marginTop: 8 }}><button type="button" onClick={() => go("jp-files")}>📎 Attach {job.service === "ato_payment" ? "receipt" : "a file"}</button>
                     <span className="note">Need to ask someone? Raise a query below.</span></div></div> : null}
               </div>; })() : null}
-            <JobBrief job={job} clientName={client?.name ?? ""} showInfo={false} meId={meId} canAnswerAll={canAnswerAll} team={team} defaultTo={job.reviewer_id} readOnly={readOnly}
+            <JobBrief job={job} clientName={client?.name ?? ""} clientPractice={practiceOf(client)} showInfo={false} meId={meId} canAnswerAll={canAnswerAll} team={team} defaultTo={job.reviewer_id} readOnly={readOnly}
               supabase={supabase} personName={personName} say={say} onNewClient={onNewClient} onRaised={onRaised} onAnswered={onAnswered} onPassed={onPassed} timer={{ runningHere: running?.job_id === job.id, busy, start: onStart, stop: onStop }} queryHours={queryHours} onProgress={onProgress}
               tasks={simple ? undefined : { head: prepHead, active: stage === 0 && open && job.status !== "internal_query" && job.status !== "client_query", prepTime, onClientReplied: onReplied && !readOnly ? () => onReplied(job) : undefined, after: (L: StageLists) => { stageL = L; const noSign = job.needs_signature === false; const pay = job.service === "payroll" && noSign;
                 // Payroll: approving hands the pay run to the Payroll page (super, then STP), so only the Review list is needed here.

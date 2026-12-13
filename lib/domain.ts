@@ -293,6 +293,9 @@ export const SMSF_PRACTICES: readonly string[] = ["Makari & Company", "Prosperit
 export const practicesFor = (entity: string, list: readonly string[]) => list.filter((p) => entity === "SMSF" || !SMSF_PRACTICES.includes(p));
 export const DEFAULT_PRACTICE = "Supertax";
 export const practiceOf = (c?: { practice?: string | null } | null) => c?.practice || DEFAULT_PRACTICE;
+/** Client queries (emailing or asking the client) are only for clients of these practices. */
+export const CLIENT_QUERY_PRACTICES = ["Supertax"];
+export const clientQueryAllowed = (c?: { practice?: string | null } | null) => CLIENT_QUERY_PRACTICES.includes(practiceOf(c));
 
 /** Which financial year(s) and BAS quarter a job's period label belongs to (FY2027 = Jul 2026 – Jun 2027). */
 export function periodFY(period: string): { fys: number[]; q: number | null } {

@@ -7,6 +7,7 @@ import { periodOptions, clientUpcoming,
   RELATIONS, relationText, clientGroup,
   periodLabel, projectedWork, roleLabel, suggestDue, svcLabel, todayISO, type PeriodInput,
   isSigned, SIGNED_MARK, industryLabel, industryHint, dropboxRel, copyDropboxPath, DROPBOX_ROOT, statusOf,
+  clientQueryAllowed,
 } from "@/lib/domain";
 import SignOutButton from "./SignOutButton";
 import IdleSignOut from "./IdleSignOut";
@@ -652,7 +653,7 @@ export default function Workspace({ me, viewer, onViewAs }: {
   const StatusSelect = ({ j }: { j: Job }) => me.role === "staff"
     ? <span className={`pill status ${statusCls(j)}`} title="The status changes on its own as the job's tasks are done">{statusOf(j).label}</span> : (
     <select className={`status ${statusCls(j)}`} id={`st-${j.id}`} aria-label="Status" value={j.status} disabled={closedFor(j) || staffSubmitted(j) || staffNotStarted(j)} title={closedFor(j) ? "Only a master admin can change a lodged or completed job" : staffSubmitted(j) ? SUBMITTED_LOCK_MSG : staffNotStarted(j) ? "Not started yet. The person it's assigned to presses Start first, then the status can change" : undefined} onChange={(e) => ((me.role === "staff" || (me.role === "manager" && j.assignee_id === me.id)) && e.target.value === "review" ? submitForReview(j) : setStatus(j, e.target.value as StatusId))}>
-      {statusesFor(j.service).map((s) => <option key={s.id} value={s.id} disabled={me.role === "staff" && ((STAFF_CANT_PICK.has(s.id) && j.reviewer_id !== me.id) || (s.id === "client_query" && me.can_send_client_query === false)) && s.id !== j.status}>{s.id === "sent_for_sign" && isSigned(j) ? "Ready to lodge (client signed)" : s.label}</option>)}
+      {statusesFor(j.service).map((s) => <option key={s.id} value={s.id} disabled={((me.role === "staff" && ((STAFF_CANT_PICK.has(s.id) && j.reviewer_id !== me.id) || (s.id === "client_query" && me.can_send_client_query === false))) || (s.id === "client_query" && !clientQueryAllowed(clientById.get(j.client_id)))) && s.id !== j.status}>{s.id === "sent_for_sign" && isSigned(j) ? "Ready to lodge (client signed)" : s.label}</option>)}
     </select>
   );
 
@@ -1536,7 +1537,7 @@ function JobModal({ job, services: allowedSvc, entities: allowedEnt, teamOnly, p
         <button type="button" role="tab" aria-selected={tab === "email"} className={tab === "email" ? "on" : ""} onClick={() => setTab("email")}>Email client</button>
       </div> : null}
       {job && tab === "email" ? <div className="jobemailwrap"><JobEmail job={job} client={client} clients={allClients} meName={meName} readOnly={readOnly} supabase={supabase} personName={personName} say={say} onSent={onClose} /></div> : null}
-      {job ? <div className="body" style={{ display: tab === "queries" ? "block" : "none" }}><JobBrief job={job} clientName={client?.name ?? ""} showInfo={brief} meId={meId} canAnswerAll={!isStaff} team={team} defaultTo={job.reviewer_id ?? leaderId} readOnly={readOnly} supabase={supabase} personName={personName} say={say} onQueries={setOpenQs} onNewClient={onNewClient} onRaised={onRaised} onAnswered={onAnswered} /></div> : null}
+      {job ? <div className="body" style={{ display: tab === "queries" ? "block" : "none" }}><JobBrief job={job} clientName={client?.name ?? ""} clientPractice={practiceOf(client)} showInfo={brief} meId={meId} canAnswerAll={!isStaff} team={team} defaultTo={job.reviewer_id ?? leaderId} readOnly={readOnly} supabase={supabase} personName={personName} say={say} onQueries={setOpenQs} onNewClient={onNewClient} onRaised={onRaised} onAnswered={onAnswered} /></div> : null}
       {job ? <div style={{ display: tab === "files" ? "block" : "none" }}><JobFiles jobId={job.id} meId={meId} canDelete={canDelete} readOnly={readOnly} supabase={supabase} personName={personName} say={say} onCount={setFileCount} /></div> : null}
       {job ? <div style={{ display: tab === "history" ? "block" : "none" }}><JobHistory jobId={job.id} readOnly={readOnly} meId={meId} canDelete={canDelete} supabase={supabase} personName={personName} say={say} onSummary={setSum} /></div> : null}
       <div className="body" style={{ display: tab === "details" ? undefined : "none" }}>

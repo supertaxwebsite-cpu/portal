@@ -4,6 +4,7 @@ import { createClient } from "@/lib/supabase/server";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { mailCc, mailConfigured, mailFrom, sendMail, type MailFile } from "@/lib/graphMail";
 import { jobRef, REF_RE, signatureFile, signatureHtml } from "@/lib/signature";
+import { clientQueryAllowed } from "@/lib/domain";
 
 export const maxDuration = 60;
 type Ctx = { params: Promise<{ id: string }> };
@@ -34,8 +35,10 @@ export async function POST(req: Request, { params }: Ctx) {
 
   // The caller's own access decides which job and files they can use.
   const sb = await createClient();
-  const { data: job } = await sb.from("jobs").select("id, status").eq("id", id).maybeSingle();
+  const { data: job } = await sb.from("jobs").select("id, status, client_id").eq("id", id).maybeSingle();
   if (!job) return NextResponse.json({ error: "You can't see that job." }, { status: 404 });
+  const { data: cl } = await sb.from("clients").select("practice").eq("id", (job as { client_id: string }).client_id).maybeSingle();
+  if (!clientQueryAllowed(cl as { practice?: string | null } | null)) return NextResponse.json({ error: `Client queries are only sent for Supertax clients. This client is with ${(cl as { practice?: string } | null)?.practice || "another practice"}.` }, { status: 403 });
   let rows: { id: string; path: string; name: string; mime: string; size: number }[] = [];
   if (fileIds.length) {
     const { data } = await sb.from("job_files").select("id, path, name, mime, size").eq("job_id", id).in("id", fileIds);

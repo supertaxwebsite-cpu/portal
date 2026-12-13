@@ -4,7 +4,7 @@ import type { MouseEvent as RMouseEvent, ReactNode } from "react";
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { createClient } from "@/lib/supabase/client";
 import type { Job, Person } from "@/lib/types";
-import { svcLabel, ST, statusOf, fmtDate, daysFrom } from "@/lib/domain";
+import { svcLabel, ST, statusOf, fmtDate, daysFrom, clientQueryAllowed } from "@/lib/domain";
 import { KEY, STEPS, taskLists } from "@/lib/checklists";
 import { useAskClient } from "@/lib/askClient";
 import ReviewNotes from "./ReviewNotes";
@@ -29,10 +29,10 @@ const safe = (name: string) => name.normalize("NFKD").replace(/[^\w.\-]+/g, "_")
  *  and internal queries: question on the left, the manager's reply beside it. */
 const fmtHm = (h: number) => { const m = Math.round(h * 60); return m < 60 ? `${m}m` : `${Math.floor(m / 60)}h${m % 60 ? ` ${m % 60}m` : ""}`; };
 
-export default function JobBrief({ job, clientName, showInfo, meId, canAnswerAll, team, defaultTo, readOnly, supabase, personName, say, onQueries, onNewClient, onRaised, onAnswered, onPassed, timer, queryHours, onProgress, tasks }: {
+export default function JobBrief({ job, clientName, clientPractice, showInfo, meId, canAnswerAll, team, defaultTo, readOnly, supabase, personName, say, onQueries, onNewClient, onRaised, onAnswered, onPassed, timer, queryHours, onProgress, tasks }: {
   /** Task list mode: the job page draws each preparation row's header and the rows after preparation. */
   tasks?: { head: (r: PrepRow) => ReactNode; after: (lists: StageLists) => ReactNode; active: boolean; prepTime: (from: string | null, to: string | null) => number; onClientReplied?: () => void };
-  job: Job; clientName: string; showInfo: boolean; meId: string; canAnswerAll: boolean; team: Person[]; defaultTo: string | null; readOnly?: boolean;
+  job: Job; clientName: string; clientPractice?: string | null; showInfo: boolean; meId: string; canAnswerAll: boolean; team: Person[]; defaultTo: string | null; readOnly?: boolean;
   supabase: SB; personName: (id: string | null) => string; say: (m: string, err?: boolean) => void; onQueries?: (open: number) => void; onNewClient?: () => void;
   /** A query was raised on this job: stop the timer and move the job to Internal query or Query with client. */
   onRaised?: (j: Job, kind: "internal" | "client") => void;
@@ -59,6 +59,8 @@ export default function JobBrief({ job, clientName, showInfo, meId, canAnswerAll
   const [busy, setBusy] = useState(false);
   const [askKind, setAskKind] = useState<"internal" | "client">("internal");
   const askClient = useAskClient(supabase, meId);
+  // Client queries are only for Supertax clients.
+  const cqPractice = clientQueryAllowed({ practice: clientPractice });
   const [cqManual, setCqManual] = useState(false); // client query asked outside the portal (phone, WhatsApp, own email)
   const [passTo, setPassTo] = useState<Record<string, string>>({});
   // Client query by email: who it goes to, subject and message (CC info@ and the signature are added by the server).
@@ -261,9 +263,11 @@ export default function JobBrief({ job, clientName, showInfo, meId, canAnswerAll
   const askForm = (<div className="qnew">
             <div className="qkind" role="radiogroup" aria-label="Type of query">
               <button type="button" role="radio" aria-checked={askKind === "internal"} className={askKind === "internal" ? "on" : undefined} onClick={() => setAskKind("internal")}>Internal query<span>to a team member</span></button>
-              <button type="button" role="radio" aria-checked={askKind === "client"} className={`${askKind === "client" ? "on" : ""}${askClient.ok ? "" : " locked"}`.trim() || undefined} onClick={() => setAskKind("client")}>{askClient.ok ? "" : "🔒 "}Client query<span>to the client</span></button>
+              <button type="button" role="radio" aria-checked={askKind === "client"} className={`${askKind === "client" ? "on" : ""}${askClient.ok && cqPractice ? "" : " locked"}`.trim() || undefined} onClick={() => setAskKind("client")}>{askClient.ok && cqPractice ? "" : "🔒 "}Client query<span>to the client</span></button>
             </div>
-            {askKind === "client" && !askClient.ok ? <div className="cqlock"><b>You can&apos;t send client queries.</b> Send an internal query to {askClient.leader ? <b>{personName(askClient.leader)}</b> : "your team leader"}{askClient.leader ? " (your team leader)" : ""} with what to ask, and they&apos;ll ask the client.
+            {askKind === "client" && !cqPractice ? <div className="cqlock"><b>Client queries are only for Supertax clients.</b> This client is with {clientPractice || "another practice"}, so no client query is sent from the portal. Raise an internal query instead.
+              <div className="row" style={{ marginTop: 8 }}><button type="button" onClick={() => setAskKind("internal")}>Send an internal query instead</button></div></div>
+            : askKind === "client" && !askClient.ok ? <div className="cqlock"><b>You can&apos;t send client queries.</b> Send an internal query to {askClient.leader ? <b>{personName(askClient.leader)}</b> : "your team leader"}{askClient.leader ? " (your team leader)" : ""} with what to ask, and they&apos;ll ask the client.
               <div className="row" style={{ marginTop: 8 }}><button type="button" onClick={() => { setAskKind("internal"); if (askClient.leader) setAsk((a) => ({ ...a, to: askClient.leader! })); }}>{askClient.leader ? `Ask ${personName(askClient.leader)} instead` : "Send an internal query instead"}</button></div></div>
             : askKind === "internal" ? <>
             <div className="row" style={{ gap: 8 }}><label className="f" style={{ minWidth: 220 }}>Ask<select id="q-ask-to" value={ask.to} onChange={(e) => setAsk({ ...ask, to: e.target.value })}>
