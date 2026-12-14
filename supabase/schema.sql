@@ -3553,3 +3553,7 @@ create policy "master admins change email templates" on public.email_templates
   for update to authenticated using (public.is_master()) with check (public.is_master());
 revoke all on public.email_templates from anon;
 grant select, insert, update on public.email_templates to authenticated;
+
+-- Practice Desk: who may send the "Send result to client" email after Lodge.
+-- Add-only. Master admins always may; tick it for others in Team.
+alter table public.profiles add column if not exists can_send_result_email boolean not null default false;

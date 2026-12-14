@@ -50,6 +50,20 @@ export default function ResultEmail({ job, clientName, meId, canDo, supabase, sa
   const [form, setForm] = useState<{ ready: boolean | null; to: string; subject: string; body: string }>({ ready: null, to: "", subject: "", body: "" });
   const [tpl, setTpl] = useState(DEFAULT_RESULT_TEMPLATE);
   const [isMaster, setIsMaster] = useState(false);
+  // Master admins always; others only when a master admin ticked "Can send the result email". Until the column exists, everyone keeps access.
+  const [allowed, setAllowed] = useState<boolean | null>(null);
+  useEffect(() => {
+    let live = true;
+    (async () => {
+      let r = await supabase.from("profiles").select("role, can_send_result_email").eq("id", meId).maybeSingle();
+      if (r.error) r = await supabase.from("profiles").select("role").eq("id", meId).maybeSingle();
+      if (!live) return;
+      const d = (r.data as { role?: string; can_send_result_email?: boolean } | null) ?? {};
+      setIsMaster(d.role === "master");
+      setAllowed(d.role === "master" || d.can_send_result_email !== false);
+    })();
+    return () => { live = false; };
+  }, [supabase, meId]);
   const [editTpl, setEditTpl] = useState<typeof DEFAULT_RESULT_TEMPLATE | null>(null);
   const [jobFiles, setJobFiles] = useState<{ id: string; name: string }[]>([]);
   const [picked, setPicked] = useState<string[]>([]);
@@ -80,24 +94,22 @@ export default function ResultEmail({ job, clientName, meId, canDo, supabase, sa
 
   // Fill the form from the template, the client's email and contact name.
   useEffect(() => {
-    if (done !== null || !canDo || form.ready !== null) return;
+    if (done !== null || !canDo || !allowed || form.ready !== null) return;
     (async () => {
-      const [cfg, c, t, p] = await Promise.all([
+      const [cfg, c, t] = await Promise.all([
         fetch("/api/email").then((r) => r.json()).catch(() => ({ configured: false })),
         supabase.from("clients").select("email, contact").eq("id", job.client_id).maybeSingle(),
         supabase.from("email_templates").select("subject, body").eq("key", "lodged_result").maybeSingle(),
-        supabase.from("profiles").select("role").eq("id", meId).maybeSingle(),
       ]);
       const cl = (c.data as { email?: string | null; contact?: string | null } | null) ?? {};
       const saved = t.error ? null : (t.data as typeof DEFAULT_RESULT_TEMPLATE | null);
       const use = saved?.subject && saved?.body ? saved : DEFAULT_RESULT_TEMPLATE;
       setTpl(use);
-      setIsMaster((p.data as { role?: string } | null)?.role === "master");
       const v = { first_name: (cl.contact ?? "").trim().split(/\s+/)[0] || "there", client: clientName, job: `${svcLabel(job.service)} for ${job.period}` };
       setVars(v); setBodyEdited(false); setSubjectEdited(false);
       setForm({ ready: !!cfg.configured, to: (cl.email ?? "").trim(), subject: "", body: "" });
     })();
-  }, [done, canDo, form.ready, supabase, job.client_id, job.service, job.period, clientName, meId]);
+  }, [done, canDo, allowed, form.ready, supabase, job.client_id, job.service, job.period, clientName, meId]);
 
   async function upload(f: File): Promise<string | false> {
     if (f.size > MAX) { say(`${f.name} is over 25 MB`, true); return false; }
@@ -148,7 +160,8 @@ export default function ResultEmail({ job, clientName, meId, canDo, supabase, sa
     const skipped = done.body.startsWith(RESULT_SKIPPED);
     return <li className="task done">{head("done", `${skipped ? "Skipped, no email needed" : "Sent"} ${fmtDate(done.at.slice(0, 10))}${done.body.match(/^Result sent to client \(([^)]*)\)/)?.[1] ? ` · ${done.body.match(/^Result sent to client \(([^)]*)\)/)?.[1]}` : ""}`)}</li>;
   }
-  if (!canDo) return <li className="task now">{head("now", "Email the client that it's lodged, with the ATO file attached")}</li>;
+  if (allowed === null) return null;
+  if (!canDo || !allowed) return <li className="task now">{head("now", allowed ? "Email the client that it's lodged, with the ATO file attached" : "Waiting for someone with result email access to email the client")}</li>;
   return <li className="task now">{head("now", "The template is ready: attach the ATO file, then press Send to client")}
     <div className="taskbody resultmail">
       {form.ready === null ? <p className="note">Loading…</p>

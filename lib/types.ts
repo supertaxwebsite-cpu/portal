@@ -26,6 +26,8 @@ export interface Profile {
   can_mark_signed?: boolean;
   /** Staff only: may ask the client (client query, Email client). Default true. */
   can_send_client_query?: boolean;
+  /** May send the "Send result to client" email after Lodge (master admins always may). */
+  can_send_result_email?: boolean;
   /** May create jobs (New job). Default true. */
   can_create_jobs?: boolean;
   /** May create jobs for many clients at once (Create jobs for a period). Default true. */

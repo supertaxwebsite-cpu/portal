@@ -16,7 +16,11 @@ const esc = (s: string) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replac
 export async function POST(req: Request, { params }: Ctx) {
   const me = await currentProfile();
   if (!me) return NextResponse.json({ error: "Sign in first." }, { status: 401 });
-  if (me.role === "staff" && me.can_send_client_query === false) return NextResponse.json({ error: "You don't have access to email clients. Send an internal query to your team leader and they'll ask the client." }, { status: 403 });
+  const b0 = await req.clone().json().catch(() => ({}));
+  // The result email after Lodge has its own permission: master admins, and whoever a master admin ticked.
+  const mp = me as { role: string; can_send_result_email?: boolean };
+  if (b0.result && mp.role !== "master" && mp.can_send_result_email === false) return NextResponse.json({ error: "You don't have access to send result emails. Ask a master admin to tick it for you in Team." }, { status: 403 });
+  if (!b0.result && me.role === "staff" && me.can_send_client_query === false) return NextResponse.json({ error: "You don't have access to email clients. Send an internal query to your team leader and they'll ask the client." }, { status: 403 });
   if (!mailConfigured()) return NextResponse.json({ error: "Email isn't set up yet. Ask the master admin to add the email settings in Vercel." }, { status: 503 });
   const { id } = await params;
   const b = await req.json().catch(() => ({}));
