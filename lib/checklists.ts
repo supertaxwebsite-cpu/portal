@@ -207,14 +207,14 @@ const T_ITR = {
   proc: ["Income agrees to the pre-fill and income statements", "Rental, business and capital gains checked (if any)", "Deductions checked against receipts", "Private health, Medicare and HELP checked", "Refund or payable compared with last year"],
   review: ["Income and deductions supported", "Review notes cleared"],
   sign: ["Refund or amount payable explained to the client", "Signed declaration saved in Files"],
-  lodge: ["Tax return lodged with the ATO", "Client told the refund or amount to pay and the due date"],
+  lodge: ["Tax return lodged with the ATO", "ATO copy saved in Files"],
 };
 const T_CTR = {
   ir: ["Prior year return and financial statements reviewed", "ATO portal checked (integrated client account and income tax account)", MISSING],
   proc: ["Bank, loan and credit card accounts reconciled to 30 June", "GST reconciled to the BAS lodged", "Wages, PAYG withholding and super agree to STP (super paid on time)", "Depreciation and asset register updated", "Division 7A loans checked", "ATO accounts agree to the ledger", "Tax reconciliation, financial statements and return prepared"],
   review: ["Financial statements and tax return agree", "Division 7A, losses and tax rate checked", "Review notes cleared"],
   sign: ["Tax payable and due date explained to the client", "Signed declaration saved in Files"],
-  lodge: ["Company tax return lodged with the ATO", "Payment details (PRN and due date) sent to the client"],
+  lodge: ["Company tax return lodged with the ATO", "ATO copy saved in Files"],
 };
 const T_TRUST = {
   ir: ["Prior year return and financial statements reviewed", "Trust deed checked (beneficiaries and vesting date)", MISSING],
@@ -236,12 +236,12 @@ const T_SMSF = {
   audit: ["Sent to the auditor", "Every auditor query answered", "Audit report saved in Files"],
   review: ["Financial statements, member statements and return agree", "Review notes cleared"],
   sign: ["Trustee declarations and minutes prepared", "Signed documents saved in Files"],
-  lodge: ["SMSF annual return lodged with auditor details", "Supervisory levy and tax payable sent to the client"],
+  lodge: ["SMSF annual return lodged with auditor details", "ATO copy saved in Files"],
 };
 const T_FIN = { proc: ["Bank and loan accounts reconciled", "Balance sheet accounts reconciled", "Profit and loss compared with last year", "Statements and directors' declaration prepared"] };
 const T_FBT = {
   proc: ["Cars worked out (statutory or logbook)", "Entertainment and other benefits worked out", "Employee contributions recorded", "FBT payable worked out and return prepared"],
-  lodge: ["FBT return lodged with the ATO", "FBT payable and due date sent to the client"],
+  lodge: ["FBT return lodged with the ATO", "ATO copy saved in Files"],
 };
 const NONE = { ir: [] as string[], proc: [] as string[], review: [] as string[], audit: [] as string[], sign: [] as string[], lodge: [] as string[] };
 
@@ -274,7 +274,7 @@ export const IR_DEFAULT = [
 const REVIEW_DEFAULT = ["Figures agree to the ledger and source documents", "Review notes cleared"];
 const SIGN_DEFAULT = ["Sent for signing", "Signed copy saved in Files"];
 const LODGE_DEFAULT = ["Lodged with the ATO", "Lodgment receipt saved in Files"];
-const BAS_LODGE = ["BAS lodged with the ATO", "Amount payable, PRN and due date sent to the client"];
+const BAS_LODGE = ["BAS lodged with the ATO", "ATO copy saved in Files"];
 /** SMSF items that moved from Processing to the Audit step: ticking them before doesn't mean an old list. */
 const MOVED_TO_AUDIT = new Set(["Sent to the auditor", "Audit queries answered and audit report received"]);
 /** Jobs with no checklists at all. */
