@@ -1031,3 +1031,9 @@ button.mtag{cursor:pointer}
 .mfiles{display:flex;flex-wrap:wrap;gap:6px}
 .mfile{display:inline-flex;align-items:center;gap:6px;border:1px solid var(--line);border-radius:999px;padding:3px 6px 3px 10px;font-size:13px;background:#f7f9fc;max-width:100%}
 .mfile .link{padding:0 4px;text-decoration:none}
+/* Send result to client: the last task after Lodge. */
+.resultmail{display:grid;gap:8px}.resultmail .f{display:block}.resultmail input[type=text],.resultmail textarea{width:100%}
+.resultmail .rmfiles{display:flex;flex-wrap:wrap;gap:6px;align-items:center;margin-top:4px;padding:8px;border:1px dashed var(--line);border-radius:8px}
+.resultmail .chipbtn{cursor:pointer;padding:4px 10px;border:1px solid var(--line);border-radius:6px;background:var(--surface-2);font-size:13px}
+.resultmail .chip{padding:3px 8px;border-radius:6px;background:var(--ok-soft);font-size:13px}
+.resultmail .rmpick{margin-top:6px;font-size:13px}.resultmail .rmpick summary{cursor:pointer;color:var(--accent)}.resultmail .rmpick label{margin:4px 0 0 4px}

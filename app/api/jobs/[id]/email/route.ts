@@ -38,7 +38,7 @@ export async function POST(req: Request, { params }: Ctx) {
   const { data: job } = await sb.from("jobs").select("id, status, client_id").eq("id", id).maybeSingle();
   if (!job) return NextResponse.json({ error: "You can't see that job." }, { status: 404 });
   const { data: cl } = await sb.from("clients").select("practice").eq("id", (job as { client_id: string }).client_id).maybeSingle();
-  if (!clientQueryAllowed(cl as { practice?: string | null } | null)) return NextResponse.json({ error: `Client queries are only sent for Supertax clients. This client is with ${(cl as { practice?: string } | null)?.practice || "another practice"}.` }, { status: 403 });
+  if (!clientQueryAllowed(cl as { practice?: string | null } | null)) return NextResponse.json({ error: `Client emails are only sent for Supertax clients. This client is with ${(cl as { practice?: string } | null)?.practice || "another practice"}.` }, { status: 403 });
   let rows: { id: string; path: string; name: string; mime: string; size: number }[] = [];
   if (fileIds.length) {
     const { data } = await sb.from("job_files").select("id, path, name, mime, size").eq("job_id", id).in("id", fileIds);
@@ -83,6 +83,7 @@ export async function POST(req: Request, { params }: Ctx) {
   const row = { job_id: id, sent_by: me.id, to_addr: to, cc_addr: cc, subject: fullSubject, body: text, files: rows.map((r) => r.name) };
   const ins = await admin.from("job_emails").insert({ ...row, message_id: messageId, direction: "out" });
   if (ins.error) await admin.from("job_emails").insert(row); // reply-tracking columns not added yet
+  if (b.result) await admin.from("job_activity").insert({ job_id: id, actor_id: me.id, kind: "comment", body: `Result sent to client: ${to.join(", ")}${rows.length ? ` · ${rows.map((r) => r.name).join(", ")}` : ""}`.slice(0, 8000) });
   if (b.clientQuery) await admin.from("job_activity").insert({ job_id: id, actor_id: me.id, kind: "comment", body: `Client query: ${text.trim()}`.slice(0, 8000) });
   await admin.from("job_activity").insert({ job_id: id, actor_id: me.id, kind: "comment",
     body: `Emailed ${to.join(", ")}${cc.length ? ` (cc ${cc.join(", ")})` : ""}: ${fullSubject}${rows.length ? ` · ${rows.length} file${rows.length === 1 ? "" : "s"} attached` : ""}` });

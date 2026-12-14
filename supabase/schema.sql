@@ -3531,3 +3531,25 @@ begin
   return new;
 end $$;
 revoke all on function public.review_note_changed() from public, anon, authenticated;
+
+-- Practice Desk: standard email templates (the "Send result to client" email after Lodge).
+-- Add-only. Safe to run more than once.
+create table if not exists public.email_templates (
+  key text primary key,
+  subject text not null default '',
+  body text not null default '',
+  updated_by uuid references public.profiles (id) on delete set null,
+  updated_at timestamptz not null default now()
+);
+alter table public.email_templates enable row level security;
+drop policy if exists "members read email templates" on public.email_templates;
+create policy "members read email templates" on public.email_templates
+  for select to authenticated using (public.is_active_member());
+drop policy if exists "master admins add email templates" on public.email_templates;
+create policy "master admins add email templates" on public.email_templates
+  for insert to authenticated with check (public.is_master());
+drop policy if exists "master admins change email templates" on public.email_templates;
+create policy "master admins change email templates" on public.email_templates
+  for update to authenticated using (public.is_master()) with check (public.is_master());
+revoke all on public.email_templates from anon;
+grant select, insert, update on public.email_templates to authenticated;

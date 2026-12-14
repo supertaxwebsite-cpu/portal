@@ -11,6 +11,7 @@ import JobHistory from "./JobHistory";
 import { ReviewNoteForm } from "./ReviewNotes";
 import { fmtHours } from "./MyJobs";
 import NotesPopup, { type NotesKind } from "./NotesPopup";
+import ResultEmail, { RESULT_STEP_FROM } from "./ResultEmail";
 
 type SB = ReturnType<typeof createClient>;
 const initials = (n: string) => n.split(/\s+/).filter(Boolean).slice(0, 2).map((x) => x[0]).join("").toUpperCase() || "—";
@@ -85,6 +86,8 @@ export default function JobPage({ job, client, meId, team, canAnswerAll, canDele
     { t: job.needs_signature === false ? "Complete" : "Lodge", who: signed ? signer : null, s: signed ? "Ready to lodge: tick the checklist, then press Lodged" : !open ? `${job.status === "done" ? "Completed" : "Lodged"}${job.lodged_on ? ` ${fmtDate(job.lodged_on)}` : ""}` : "Lodgment date and receipt" },
     ]),
   ];
+  // After Lodge: email the client that it's lodged, with the ATO file. Supertax clients, jobs lodged from when this step began.
+  const resultStep = !payFlow && job.needs_signature !== false && job.status === "lodged" && (job.lodged_on ?? "") >= RESULT_STEP_FROM && clientQueryAllowed(client);
   const go = (id: string) => document.getElementById(id)?.scrollIntoView({ behavior: "smooth", block: "start" });
   // Small counts for the chips and the summary panel.
   const [notesPop, setNotesPop] = useState<NotesKind | null>(null);
@@ -334,6 +337,11 @@ export default function JobPage({ job, client, meId, team, canAnswerAll, canDele
                   {(!noSign || pay) && stage >= 2 ? <div className="taskbody">{L.sign.el}</div> : null}</li>
                 <li className={`task${stage > 3 ? " done" : stage === 3 ? " now" : " later"}`}>{head(3)}
                   {pay ? (stage >= 3 ? <div className="taskbody">{L.lodge.el}</div> : null) : stage >= 2 || (noSign && stage === 1) ? <div className="taskbody">{L.lodge.el}</div> : null}</li>
+                {resultStep ? <ResultEmail key={job.id} job={job} clientName={client?.name ?? ""} meId={meId} supabase={supabase} say={say}
+                  canDo={askClient.ok && (signer === meId || job.assignee_id === meId || canAnswerAll)}
+                  head={(st, sub) => <div className={`taskhead ${st}`}><span className="tdot">{st === "done" ? "✓" : ""}</span>
+                    <div style={{ minWidth: 0, flex: 1 }}><div className="tkt">Send result to client{signer ? ` · ${personName(signer)}${signer === meId ? " (you)" : ""}` : ""}</div><div className="tks">{sub}</div></div>
+                    {signer ? <span className="av" title={personName(signer)}>{initials(personName(signer))}</span> : null}</div>} /> : null}
               </>; } }} />
           </div>
           <div className="panel" id="jp-files" style={{ padding: "12px 16px" }}><h2>Files</h2>
