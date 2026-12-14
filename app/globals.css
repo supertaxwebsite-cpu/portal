@@ -1037,3 +1037,4 @@ button.mtag{cursor:pointer}
 .resultmail .chipbtn{cursor:pointer;padding:4px 10px;border:1px solid var(--line);border-radius:6px;background:var(--surface-2);font-size:13px}
 .resultmail .chip{padding:3px 8px;border-radius:6px;background:var(--ok-soft);font-size:13px}
 .resultmail .rmpick{margin-top:6px;font-size:13px}.resultmail .rmpick summary{cursor:pointer;color:var(--accent)}.resultmail .rmpick label{margin:4px 0 0 4px}
+.resultmail .rmgrid{display:grid;grid-template-columns:1fr 1fr;gap:8px}.resultmail .rmgrid select,.resultmail .rmgrid input{width:100%}

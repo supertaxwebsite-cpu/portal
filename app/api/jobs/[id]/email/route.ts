@@ -83,7 +83,7 @@ export async function POST(req: Request, { params }: Ctx) {
   const row = { job_id: id, sent_by: me.id, to_addr: to, cc_addr: cc, subject: fullSubject, body: text, files: rows.map((r) => r.name) };
   const ins = await admin.from("job_emails").insert({ ...row, message_id: messageId, direction: "out" });
   if (ins.error) await admin.from("job_emails").insert(row); // reply-tracking columns not added yet
-  if (b.result) await admin.from("job_activity").insert({ job_id: id, actor_id: me.id, kind: "comment", body: `Result sent to client: ${to.join(", ")}${rows.length ? ` · ${rows.map((r) => r.name).join(", ")}` : ""}`.slice(0, 8000) });
+  if (b.result) await admin.from("job_activity").insert({ job_id: id, actor_id: me.id, kind: "comment", body: `Result sent to client${b.resultNote ? ` (${String(b.resultNote).slice(0, 120)})` : ""}: ${to.join(", ")}${rows.length ? ` · ${rows.map((r) => r.name).join(", ")}` : ""}`.slice(0, 8000) });
   if (b.clientQuery) await admin.from("job_activity").insert({ job_id: id, actor_id: me.id, kind: "comment", body: `Client query: ${text.trim()}`.slice(0, 8000) });
   await admin.from("job_activity").insert({ job_id: id, actor_id: me.id, kind: "comment",
     body: `Emailed ${to.join(", ")}${cc.length ? ` (cc ${cc.join(", ")})` : ""}: ${fullSubject}${rows.length ? ` · ${rows.length} file${rows.length === 1 ? "" : "s"} attached` : ""}` });

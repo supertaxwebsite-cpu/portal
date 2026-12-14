@@ -17,9 +17,26 @@ export const RESULT_SKIPPED = "Result email skipped";
 /** The standard wording, used until a master admin saves their own. {first_name}, {client} and {job} are filled in. */
 export const DEFAULT_RESULT_TEMPLATE = {
   subject: "{client} - {job} lodged",
-  body: "Hi {first_name},\n\nWe're pleased to let you know that your {job} has been lodged with the ATO.\n\nPlease find attached the ATO copy, which shows the final amount payable or refundable. If an amount is payable, the due date and payment reference are shown on it as well.\n\nIf you have any questions, please don't hesitate to contact us.\n\nKind regards,",
+  body: "Hi {first_name},\n\nWe're pleased to let you know that your {job} has been lodged with the ATO.\n\n{result}\n\nPlease find attached the ATO copy for your records.\n\nIf you have any questions, please don't hesitate to contact us.\n\nKind regards,",
 };
 const fill = (s: string, v: Record<string, string>) => s.replace(/\{(\w+)\}/g, (m, k: string) => (k in v ? v[k] : m));
+type Res = { kind: "payable" | "refund" | "nil"; amount: string; due: string; prn: string };
+const money = (a: string) => { const n = Number(a.replace(/[$,\s]/g, "")); return a.trim() && Number.isFinite(n) ? `$${n.toLocaleString("en-AU", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}` : a.trim(); };
+const dmy = (d: string) => (d ? fmtDate(d) : "");
+/** The lines about the result that go where {result} is in the template. */
+export function resultLines(r: Res) {
+  if (r.kind === "nil") return "There is nothing to pay and no refund for this period.";
+  if (r.kind === "refund") return `Refund amount: ${money(r.amount) || "$"}\n\nThe ATO will pay the refund into your nominated bank account.`;
+  return [`Amount payable: ${money(r.amount) || "$"}`, `Due date: ${dmy(r.due)}`, r.prn.trim() ? `Payment reference (PRN): ${r.prn.trim()}` : "",
+    r.prn.trim() ? "\nYou can pay by BPAY (biller code 75556) using the PRN above." : ""].filter(Boolean).join("\n");
+}
+/** Fill the template; a saved template without {result} gets the lines after its second paragraph. */
+function compose(body: string, v: Record<string, string>) {
+  if (body.includes("{result}")) return fill(body, v);
+  const parts = body.split(/\n\s*\n/); parts.splice(Math.min(2, parts.length), 0, "{result}");
+  return fill(parts.join("\n\n"), v);
+}
+export const resultSummary = (r: Res) => r.kind === "nil" ? "Nil" : r.kind === "refund" ? `Refund ${money(r.amount)}` : `${money(r.amount)} payable${r.due ? ` by ${dmy(r.due)}` : ""}`;
 
 /** The last task after Lodge: email the client the standard "lodged" message with the ATO file attached. Supertax clients only. */
 export default function ResultEmail({ job, clientName, meId, canDo, supabase, say, head }: {
@@ -35,6 +52,14 @@ export default function ResultEmail({ job, clientName, meId, canDo, supabase, sa
   const [picked, setPicked] = useState<string[]>([]);
   const [newFiles, setNewFiles] = useState<File[]>([]);
   const [busy, setBusy] = useState(false);
+  const [res, setRes] = useState<Res>({ kind: "payable", amount: "", due: "", prn: "" });
+  const [vars, setVars] = useState<Record<string, string>>({});
+  const [bodyEdited, setBodyEdited] = useState(false);
+  // Until the message is edited by hand, it follows the Result fields.
+  useEffect(() => {
+    if (bodyEdited || !form.ready) return;
+    setForm((f) => ({ ...f, body: compose(tpl.body, { ...vars, result: resultLines(res) }) }));
+  }, [res, tpl, vars, bodyEdited, form.ready]);
 
   const load = useCallback(async () => {
     const [a, f] = await Promise.all([
@@ -64,7 +89,8 @@ export default function ResultEmail({ job, clientName, meId, canDo, supabase, sa
       setTpl(use);
       setIsMaster((p.data as { role?: string } | null)?.role === "master");
       const v = { first_name: (cl.contact ?? "").trim().split(/\s+/)[0] || "there", client: clientName, job: `${svcLabel(job.service)} for ${job.period}` };
-      setForm({ ready: !!cfg.configured, to: (cl.email ?? "").trim(), subject: fill(use.subject, v), body: fill(use.body, v) });
+      setVars(v); setBodyEdited(false);
+      setForm({ ready: !!cfg.configured, to: (cl.email ?? "").trim(), subject: fill(use.subject, v), body: compose(use.body, { ...v, result: "" }) });
     })();
   }, [done, canDo, form.ready, supabase, job.client_id, job.service, job.period, clientName, meId]);
 
@@ -80,12 +106,14 @@ export default function ResultEmail({ job, clientName, meId, canDo, supabase, sa
 
   async function send() {
     if (!form.to.trim() || !form.subject.trim() || !form.body.trim()) { say("Fill in To, Subject and the message first.", true); return; }
+    if (res.kind !== "nil" && !res.amount.trim()) { say("Type the amount first.", true); return; }
+    if (res.kind === "payable" && !res.due) { say("Add the due date first.", true); return; }
     if (!picked.length && !newFiles.length) { say("Attach the ATO file first.", true); return; }
     setBusy(true);
     const ids = [...picked];
     for (const f of newFiles) { const id = await upload(f); if (id === false) { setBusy(false); return; } ids.push(id); }
     const r = await fetch(`/api/jobs/${job.id}/email`, { method: "POST", headers: { "content-type": "application/json" },
-      body: JSON.stringify({ to: form.to, subject: form.subject, body: form.body, fileIds: ids, result: true }) });
+      body: JSON.stringify({ to: form.to, subject: form.subject, body: form.body, fileIds: ids, result: true, resultNote: resultSummary(res) }) });
     const d = await r.json().catch(() => ({}));
     setBusy(false);
     if (!r.ok) { say(d.error ?? "The email wasn't sent. Try again.", true); return; }
@@ -113,7 +141,7 @@ export default function ResultEmail({ job, clientName, meId, canDo, supabase, sa
   if (done === undefined) return null;
   if (done) {
     const skipped = done.body.startsWith(RESULT_SKIPPED);
-    return <li className="task done">{head("done", `${skipped ? "Skipped, no email needed" : "Sent"} ${fmtDate(done.at.slice(0, 10))}`)}</li>;
+    return <li className="task done">{head("done", `${skipped ? "Skipped, no email needed" : "Sent"} ${fmtDate(done.at.slice(0, 10))}${done.body.match(/^Result sent to client \(([^)]*)\)/)?.[1] ? ` · ${done.body.match(/^Result sent to client \(([^)]*)\)/)?.[1]}` : ""}`)}</li>;
   }
   if (!canDo) return <li className="task now">{head("now", "Email the client that it's lodged, with the ATO file attached")}</li>;
   return <li className="task now">{head("now", "The template is ready: attach the ATO file, then press Send to client")}
@@ -121,7 +149,7 @@ export default function ResultEmail({ job, clientName, meId, canDo, supabase, sa
       {form.ready === null ? <p className="note">Loading…</p>
         : !form.ready ? <p className="note">Email isn&apos;t set up yet. Ask the master admin to add the email settings in Vercel.</p>
         : editTpl ? <>
-          <p className="note" style={{ margin: 0 }}>Standard template for every lodged email. You can use {"{first_name}"}, {"{client}"} and {"{job}"} (e.g. &quot;BAS for Q1 FY27&quot;). Your signature is added below on its own.</p>
+          <p className="note" style={{ margin: 0 }}>Standard template for every lodged email. You can use {"{first_name}"}, {"{client}"}, {"{job}"} (e.g. &quot;BAS for Q1 FY27&quot;) and {"{result}"} (the amount, due date and PRN lines from the Result fields). Your signature is added below on its own.</p>
           <label className="f">Subject<input id="rm-tpl-subject" type="text" value={editTpl.subject} onChange={(e) => setEditTpl({ ...editTpl, subject: e.target.value })} /></label>
           <label className="f">Message<textarea id="rm-tpl-body" rows={10} value={editTpl.body} onChange={(e) => setEditTpl({ ...editTpl, body: e.target.value })} /></label>
           <div className="row" style={{ justifyContent: "flex-end" }}>
@@ -129,10 +157,19 @@ export default function ResultEmail({ job, clientName, meId, canDo, supabase, sa
             <button type="button" onClick={() => setEditTpl(DEFAULT_RESULT_TEMPLATE)}>Reset to standard</button>
             <button type="button" className="primary" disabled={busy} onClick={saveTpl}>Save template</button></div>
         </> : <>
+          <div className="rmgrid">
+            <label className="f">Result<select id="rm-kind" value={res.kind} onChange={(e) => setRes({ ...res, kind: e.target.value as Res["kind"] })}>
+              <option value="payable">Payable to the ATO</option><option value="refund">Refund from the ATO</option><option value="nil">Nil (nothing to pay or refund)</option></select></label>
+            {res.kind !== "nil" ? <label className="f">Amount<input id="rm-amount" type="text" inputMode="decimal" placeholder="$0.00" value={res.amount} onChange={(e) => setRes({ ...res, amount: e.target.value })} onBlur={() => setRes({ ...res, amount: money(res.amount) })} /></label> : <span />}
+            {res.kind === "payable" ? <>
+              <label className="f">Due date<input id="rm-due" type="date" value={res.due} onChange={(e) => setRes({ ...res, due: e.target.value })} /></label>
+              <label className="f">PRN / payment reference<input id="rm-prn" type="text" value={res.prn} onChange={(e) => setRes({ ...res, prn: e.target.value })} /></label></> : null}
+          </div>
           <label className="f">To<input id="rm-to" type="text" value={form.to} placeholder="client@example.com" onChange={(e) => setForm({ ...form, to: e.target.value })} /></label>
-          <span className="note">CC info@ and your signature are added automatically.</span>
+          <span className="note">CC info@ and your email signature are added automatically, the same as client queries.</span>
           <label className="f">Subject<input id="rm-subject" type="text" value={form.subject} onChange={(e) => setForm({ ...form, subject: e.target.value })} /></label>
-          <label className="f">Message<textarea id="rm-body" rows={10} value={form.body} onChange={(e) => setForm({ ...form, body: e.target.value })} /></label>
+          <label className="f">Message<textarea id="rm-body" rows={12} value={form.body} onChange={(e) => { setBodyEdited(true); setForm({ ...form, body: e.target.value }); }} /></label>
+          {bodyEdited ? <span className="note">You edited the message, so it no longer follows the Result fields. <button type="button" className="link" onClick={() => setBodyEdited(false)}>Rebuild from the template</button></span> : null}
           <div className="f"><span>Attach the ATO file</span>
             <div className="rmfiles">
               <label className="chipbtn">📎 Upload file<input id="rm-file" type="file" multiple hidden onChange={(e) => { setNewFiles([...newFiles, ...Array.from(e.target.files ?? [])].slice(0, 10)); e.target.value = ""; }} /></label>
