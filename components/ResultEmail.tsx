@@ -20,15 +20,14 @@ export const DEFAULT_RESULT_TEMPLATE = {
   body: "Hi {first_name},\n\nWe're pleased to let you know that your {job} has been lodged with the ATO.\n\n{result}\n\nPlease find attached the ATO copy for your records.\n\nIf you have any questions, please don't hesitate to contact us.\n\nKind regards,",
 };
 const fill = (s: string, v: Record<string, string>) => s.replace(/\{(\w+)\}/g, (m, k: string) => (k in v ? v[k] : m));
-type Res = { kind: "payable" | "refund" | "nil"; amount: string; due: string; prn: string };
+type Res = { kind: "payable" | "refund" | "nil"; amount: string; due: string };
 const money = (a: string) => { const n = Number(a.replace(/[$,\s]/g, "")); return a.trim() && Number.isFinite(n) ? `$${n.toLocaleString("en-AU", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}` : a.trim(); };
 const dmy = (d: string) => (d ? fmtDate(d) : "");
 /** The lines about the result that go where {result} is in the template. */
 export function resultLines(r: Res) {
   if (r.kind === "nil") return "There is nothing to pay and no refund for this period.";
   if (r.kind === "refund") return `Refund amount: ${money(r.amount) || "$"}\n\nThe ATO will pay the refund into your nominated bank account.`;
-  return [`Amount payable: ${money(r.amount) || "$"}`, `Due date: ${dmy(r.due)}`, r.prn.trim() ? `Payment reference (PRN): ${r.prn.trim()}` : "",
-    r.prn.trim() ? "\nYou can pay by BPAY (biller code 75556) using the PRN above." : ""].filter(Boolean).join("\n");
+  return `Amount payable: ${money(r.amount) || "$"}\nDue date: ${dmy(r.due)}`;
 }
 /** Fill the template; a saved template without {result} gets the lines after its second paragraph. */
 function compose(body: string, v: Record<string, string>) {
@@ -69,7 +68,7 @@ export default function ResultEmail({ job, clientName, meId, canDo, supabase, sa
   const [picked, setPicked] = useState<string[]>([]);
   const [newFiles, setNewFiles] = useState<File[]>([]);
   const [busy, setBusy] = useState(false);
-  const [res, setRes] = useState<Res>({ kind: "payable", amount: "", due: "", prn: "" });
+  const [res, setRes] = useState<Res>({ kind: "payable", amount: "", due: "" });
   const [vars, setVars] = useState<Record<string, string>>({});
   const [bodyEdited, setBodyEdited] = useState(false);
   const [subjectEdited, setSubjectEdited] = useState(false);
@@ -167,7 +166,7 @@ export default function ResultEmail({ job, clientName, meId, canDo, supabase, sa
       {form.ready === null ? <p className="note">Loading…</p>
         : !form.ready ? <p className="note">Email isn&apos;t set up yet. Ask the master admin to add the email settings in Vercel.</p>
         : editTpl ? <>
-          <p className="note" style={{ margin: 0 }}>Standard template for every lodged email. You can use {"{first_name}"}, {"{client}"}, {"{job}"} (e.g. &quot;BAS for Q1 FY27&quot;), {"{result}"} (the amount, due date and PRN lines) and {"{result_short}"} (e.g. &quot;$4,218.00 payable by 28 Feb 2027&quot;, for the subject). Your signature is added below on its own.</p>
+          <p className="note" style={{ margin: 0 }}>Standard template for every lodged email. You can use {"{first_name}"}, {"{client}"}, {"{job}"} (e.g. &quot;BAS for Q1 FY27&quot;), {"{result}"} (the amount and due date lines) and {"{result_short}"} (e.g. &quot;$4,218.00 payable by 28 Feb 2027&quot;, for the subject). Your signature is added below on its own.</p>
           <label className="f">Subject<input id="rm-tpl-subject" type="text" value={editTpl.subject} onChange={(e) => setEditTpl({ ...editTpl, subject: e.target.value })} /></label>
           <label className="f">Message<textarea id="rm-tpl-body" rows={10} value={editTpl.body} onChange={(e) => setEditTpl({ ...editTpl, body: e.target.value })} /></label>
           <div className="row" style={{ justifyContent: "flex-end" }}>
@@ -179,9 +178,7 @@ export default function ResultEmail({ job, clientName, meId, canDo, supabase, sa
             <label className="f">Result<select id="rm-kind" value={res.kind} onChange={(e) => setRes({ ...res, kind: e.target.value as Res["kind"] })}>
               <option value="payable">Payable to the ATO</option><option value="refund">Refund from the ATO</option><option value="nil">Nil (nothing to pay or refund)</option></select></label>
             {res.kind !== "nil" ? <label className="f">Amount<input id="rm-amount" type="text" inputMode="decimal" placeholder="$0.00" value={res.amount} onChange={(e) => setRes({ ...res, amount: e.target.value })} onBlur={() => setRes({ ...res, amount: money(res.amount) })} /></label> : <span />}
-            {res.kind === "payable" ? <>
-              <label className="f">Due date<input id="rm-due" type="date" value={res.due} onChange={(e) => setRes({ ...res, due: e.target.value })} /></label>
-              <label className="f">PRN / payment reference<input id="rm-prn" type="text" value={res.prn} onChange={(e) => setRes({ ...res, prn: e.target.value })} /></label></> : null}
+            {res.kind === "payable" ? <label className="f">Due date<input id="rm-due" type="date" value={res.due} onChange={(e) => setRes({ ...res, due: e.target.value })} /></label> : null}
           </div>
           <label className="f">To<input id="rm-to" type="text" value={form.to} placeholder="client@example.com" onChange={(e) => setForm({ ...form, to: e.target.value })} /></label>
           <span className="note">CC info@ and your email signature are added automatically, the same as client queries.</span>
