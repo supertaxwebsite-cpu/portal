@@ -16,7 +16,7 @@ export const RESULT_SKIPPED = "Result email skipped";
 
 /** The standard wording, used until a master admin saves their own. {first_name}, {client} and {job} are filled in. */
 export const DEFAULT_RESULT_TEMPLATE = {
-  subject: "{client} - {job} lodged",
+  subject: "{client} - {job} lodged - {result_short}",
   body: "Hi {first_name},\n\nWe're pleased to let you know that your {job} has been lodged with the ATO.\n\n{result}\n\nPlease find attached the ATO copy for your records.\n\nIf you have any questions, please don't hesitate to contact us.\n\nKind regards,",
 };
 const fill = (s: string, v: Record<string, string>) => s.replace(/\{(\w+)\}/g, (m, k: string) => (k in v ? v[k] : m));
@@ -36,6 +36,9 @@ function compose(body: string, v: Record<string, string>) {
   const parts = body.split(/\n\s*\n/); parts.splice(Math.min(2, parts.length), 0, "{result}");
   return fill(parts.join("\n\n"), v);
 }
+/** The short result for the subject line. */
+const shortLine = (r: Res) => r.kind === "nil" ? "nil, nothing to pay" : r.kind === "refund" ? `refund${r.amount.trim() ? ` of ${money(r.amount)}` : ""}` : `${r.amount.trim() ? `${money(r.amount)} ` : ""}payable${r.due ? ` by ${dmy(r.due)}` : ""}`;
+const subj = (t: string, v: Record<string, string>) => fill(t.includes("{result_short}") ? t : `${t} - {result_short}`, v);
 export const resultSummary = (r: Res) => r.kind === "nil" ? "Nil" : r.kind === "refund" ? `Refund ${money(r.amount)}` : `${money(r.amount)} payable${r.due ? ` by ${dmy(r.due)}` : ""}`;
 
 /** The last task after Lodge: email the client the standard "lodged" message with the ATO file attached. Supertax clients only. */
@@ -55,11 +58,13 @@ export default function ResultEmail({ job, clientName, meId, canDo, supabase, sa
   const [res, setRes] = useState<Res>({ kind: "payable", amount: "", due: "", prn: "" });
   const [vars, setVars] = useState<Record<string, string>>({});
   const [bodyEdited, setBodyEdited] = useState(false);
-  // Until the message is edited by hand, it follows the Result fields.
+  const [subjectEdited, setSubjectEdited] = useState(false);
+  // Until they are edited by hand, the subject and message follow the Result fields as you type.
   useEffect(() => {
-    if (bodyEdited || !form.ready) return;
-    setForm((f) => ({ ...f, body: compose(tpl.body, { ...vars, result: resultLines(res) }) }));
-  }, [res, tpl, vars, bodyEdited, form.ready]);
+    if (!form.ready) return;
+    const v = { ...vars, result: resultLines(res), result_short: shortLine(res) };
+    setForm((f) => ({ ...f, ...(bodyEdited ? {} : { body: compose(tpl.body, v) }), ...(subjectEdited ? {} : { subject: subj(tpl.subject, v) }) }));
+  }, [res, tpl, vars, bodyEdited, subjectEdited, form.ready]);
 
   const load = useCallback(async () => {
     const [a, f] = await Promise.all([
@@ -89,8 +94,8 @@ export default function ResultEmail({ job, clientName, meId, canDo, supabase, sa
       setTpl(use);
       setIsMaster((p.data as { role?: string } | null)?.role === "master");
       const v = { first_name: (cl.contact ?? "").trim().split(/\s+/)[0] || "there", client: clientName, job: `${svcLabel(job.service)} for ${job.period}` };
-      setVars(v); setBodyEdited(false);
-      setForm({ ready: !!cfg.configured, to: (cl.email ?? "").trim(), subject: fill(use.subject, v), body: compose(use.body, { ...v, result: "" }) });
+      setVars(v); setBodyEdited(false); setSubjectEdited(false);
+      setForm({ ready: !!cfg.configured, to: (cl.email ?? "").trim(), subject: "", body: "" });
     })();
   }, [done, canDo, form.ready, supabase, job.client_id, job.service, job.period, clientName, meId]);
 
@@ -149,7 +154,7 @@ export default function ResultEmail({ job, clientName, meId, canDo, supabase, sa
       {form.ready === null ? <p className="note">Loading…</p>
         : !form.ready ? <p className="note">Email isn&apos;t set up yet. Ask the master admin to add the email settings in Vercel.</p>
         : editTpl ? <>
-          <p className="note" style={{ margin: 0 }}>Standard template for every lodged email. You can use {"{first_name}"}, {"{client}"}, {"{job}"} (e.g. &quot;BAS for Q1 FY27&quot;) and {"{result}"} (the amount, due date and PRN lines from the Result fields). Your signature is added below on its own.</p>
+          <p className="note" style={{ margin: 0 }}>Standard template for every lodged email. You can use {"{first_name}"}, {"{client}"}, {"{job}"} (e.g. &quot;BAS for Q1 FY27&quot;), {"{result}"} (the amount, due date and PRN lines) and {"{result_short}"} (e.g. &quot;$4,218.00 payable by 28 Feb 2027&quot;, for the subject). Your signature is added below on its own.</p>
           <label className="f">Subject<input id="rm-tpl-subject" type="text" value={editTpl.subject} onChange={(e) => setEditTpl({ ...editTpl, subject: e.target.value })} /></label>
           <label className="f">Message<textarea id="rm-tpl-body" rows={10} value={editTpl.body} onChange={(e) => setEditTpl({ ...editTpl, body: e.target.value })} /></label>
           <div className="row" style={{ justifyContent: "flex-end" }}>
@@ -167,9 +172,9 @@ export default function ResultEmail({ job, clientName, meId, canDo, supabase, sa
           </div>
           <label className="f">To<input id="rm-to" type="text" value={form.to} placeholder="client@example.com" onChange={(e) => setForm({ ...form, to: e.target.value })} /></label>
           <span className="note">CC info@ and your email signature are added automatically, the same as client queries.</span>
-          <label className="f">Subject<input id="rm-subject" type="text" value={form.subject} onChange={(e) => setForm({ ...form, subject: e.target.value })} /></label>
+          <label className="f">Subject<input id="rm-subject" type="text" value={form.subject} onChange={(e) => { setSubjectEdited(true); setForm({ ...form, subject: e.target.value }); }} /></label>
           <label className="f">Message<textarea id="rm-body" rows={12} value={form.body} onChange={(e) => { setBodyEdited(true); setForm({ ...form, body: e.target.value }); }} /></label>
-          {bodyEdited ? <span className="note">You edited the message, so it no longer follows the Result fields. <button type="button" className="link" onClick={() => setBodyEdited(false)}>Rebuild from the template</button></span> : null}
+          {bodyEdited || subjectEdited ? <span className="note">You edited the {bodyEdited && subjectEdited ? "subject and message" : bodyEdited ? "message" : "subject"}, so it no longer follows the Result fields. <button type="button" className="link" onClick={() => { setBodyEdited(false); setSubjectEdited(false); }}>Rebuild from the template</button></span> : null}
           <div className="f"><span>Attach the ATO file</span>
             <div className="rmfiles">
               <label className="chipbtn">📎 Upload file<input id="rm-file" type="file" multiple hidden onChange={(e) => { setNewFiles([...newFiles, ...Array.from(e.target.files ?? [])].slice(0, 10)); e.target.value = ""; }} /></label>
