@@ -1038,3 +1038,9 @@ button.mtag{cursor:pointer}
 .resultmail .chip{padding:3px 8px;border-radius:6px;background:var(--ok-soft);font-size:13px}
 .resultmail .rmpick{margin-top:6px;font-size:13px}.resultmail .rmpick summary{cursor:pointer;color:var(--accent)}.resultmail .rmpick label{margin:4px 0 0 4px}
 .resultmail .rmgrid{display:grid;grid-template-columns:1fr 1fr;gap:8px}.resultmail .rmgrid select,.resultmail .rmgrid input{width:100%}
+/* Timesheet: the add row, start and end times, and progress to 8 hours. */
+tr.tsadd td{background:color-mix(in srgb,var(--accent) 5%,transparent);vertical-align:top}
+.tstimes input[type=time]{width:110px}
+.tsprog{height:8px;border-radius:4px;background:var(--line);overflow:hidden;margin-top:6px;max-width:320px}.tsprog i{display:block;height:100%;background:var(--warn)}.tsprog.done i{background:var(--ok)}
+.oktxt{color:var(--ok)}.warntxt{color:var(--warn)}
+.earlyout{display:grid;gap:8px;margin-top:8px;padding:10px;border:1px solid var(--line);border-radius:8px;background:var(--surface-2)}.earlyout input{width:100%}

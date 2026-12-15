@@ -3557,3 +3557,30 @@ grant select, insert, update on public.email_templates to authenticated;
 -- Practice Desk: who may send the "Send result to client" email after Lodge.
 -- Add-only. Master admins always may; tick it for others in Team.
 alter table public.profiles add column if not exists can_send_result_email boolean not null default false;
+
+-- Practice Desk: timesheet start/end times, and Early leaving / Half day at log out.
+-- Add-only. Safe to run more than once.
+alter table public.timesheet_entries add column if not exists start_time time;
+alter table public.timesheet_entries add column if not exists end_time time;
+
+create table if not exists public.early_logouts (
+  user_id uuid not null default auth.uid() references public.profiles (id) on delete cascade,
+  work_date date not null,
+  kind text not null check (kind in ('early', 'half_day')),
+  reason text not null default '' check (length(reason) <= 500),
+  hours numeric(5, 2) not null default 0,
+  created_at timestamptz not null default now(),
+  primary key (user_id, work_date)
+);
+alter table public.early_logouts enable row level security;
+drop policy if exists "see own or team early logouts" on public.early_logouts;
+create policy "see own or team early logouts" on public.early_logouts
+  for select to authenticated using (public.can_view_person(user_id));
+drop policy if exists "add own early logout" on public.early_logouts;
+create policy "add own early logout" on public.early_logouts
+  for insert to authenticated with check (user_id = auth.uid() and public.is_active_member());
+drop policy if exists "change own early logout" on public.early_logouts;
+create policy "change own early logout" on public.early_logouts
+  for update to authenticated using (user_id = auth.uid()) with check (user_id = auth.uid());
+revoke all on public.early_logouts from anon;
+grant select, insert, update on public.early_logouts to authenticated;

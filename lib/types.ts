@@ -130,6 +130,9 @@ export interface TimeEntry {
   hours: number;
   description: string;
   created_at?: string;
+  /** Lines added by hand: start and end time (HH:MM:SS); the hours are worked out from them. */
+  start_time?: string | null;
+  end_time?: string | null;
 }
 
 /** A break during the working day (Start break / End break), times from the server clock. */

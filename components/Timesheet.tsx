@@ -22,12 +22,16 @@ const hrs = (n: number) => `${Number(n.toFixed(2))} h`;
 // Log in after the late time = Late; a past working day with no timesheet = Absent;
 // a finished day under the half-day minimum = Half day; logging out before the suggested time = Left early.
 const EARLY_GRACE_MIN = 5;
+/** Timesheet hours needed before logging out: a full day, or a half day of leave. */
+const FULL_DAY_TS_H = 8, HALF_DAY_TS_H = 4;
 const addDays = (d: string, n: number) => { const [y, m, dd] = d.split("-").map(Number); const x = new Date(Date.UTC(y, m - 1, dd + n)); return x.toISOString().slice(0, 10); };
 
-export interface Override { user_id: string; work_date: string; status: "present" | "leave" | "half_day"; note: string }
+export interface Override { user_id: string; work_date: string; status: "present" | "leave" | "half_day" | "early"; note: string; /** Chosen by the person when logging out under the hours, not set by a manager. */ chosen?: boolean }
+/** Logging out before the timesheet has its hours: the person picks Early leaving or Half day and says why. */
+export interface EarlyLogout { user_id: string; work_date: string; kind: "early" | "half_day"; reason: string; hours: number }
 export interface LateRequest { user_id: string; work_date: string; reason: string; status: "pending" | "approved" | "rejected" }
 
-export interface Day { user: string; date: string; first: string; last: string | null; open: boolean; m: number; h: number; late: boolean; leave: boolean; half: boolean; early: number; suggested: string; booked?: LeaveReq["kind"]; bookedPart?: LeaveReq["part"]; override?: Override["status"]; request?: LateRequest["status"]; lateExcused: boolean; auto: boolean; office: Office }
+export interface Day { user: string; date: string; first: string; last: string | null; open: boolean; m: number; h: number; late: boolean; leave: boolean; half: boolean; early: number; suggested: string; booked?: LeaveReq["kind"]; bookedPart?: LeaveReq["part"]; override?: Override["status"]; request?: LateRequest["status"]; lateExcused: boolean; auto: boolean; office: Office; chosen?: { kind: "early" | "half_day"; reason: string } }
 
 function buildDays(att: Attendance[], entries: TimeEntry[], people: { id: string; created_at?: string; work_location?: string | null }[], from: string, to: string, now: number,
   overrides: Override[] = [], requests: LateRequest[] = [], leaves: LeaveReq[] = []): Day[] {
@@ -61,11 +65,14 @@ function buildDays(att: Attendance[], entries: TimeEntry[], people: { id: string
     for (let d = l.start_date > from ? l.start_date : from; d <= l.end_date && d <= to && d <= today; d = addDays(d, 1)) if (isWorkDay(d, officeFor(l.user_id))) { get(l.user_id, d); booked.set(`${d}|${l.user_id}`, l); }
   });
   overrides.filter((o) => ids.has(o.user_id) && o.work_date >= from && o.work_date <= to).forEach((o) => { get(o.user_id, o.work_date); });
-  const ov = new Map(overrides.map((o) => [`${o.work_date}|${o.user_id}`, o.status]));
+  const ovAll = new Map(overrides.map((o) => [`${o.work_date}|${o.user_id}`, o]));
+  const ov = new Map(overrides.filter((o) => o.status !== "early").map((o) => [`${o.work_date}|${o.user_id}`, o.status as Exclude<Override["status"], "early">]));
   const rq = new Map(requests.map((r) => [`${r.work_date}|${r.user_id}`, r.status]));
   return [...map.values()].map((d) => {
     const k = `${d.date}|${d.user}`;
     const override = ov.get(k);
+    const ch = ovAll.get(k);
+    const chosen = ch?.chosen ? { kind: ch.status === "half_day" ? "half_day" as const : "early" as const, reason: ch.note } : undefined;
     const request = rq.get(k);
     const o = d.office;
     const wasLate = !!d.first && localMinutes(d.first, o) > o.lateAfter;
@@ -76,12 +83,14 @@ function buildDays(att: Attendance[], entries: TimeEntry[], people: { id: string
     const half = override ? override === "half_day" : bk && bk.part !== "full" ? true : !d.open && d.m > 0 && d.m < o.halfDayMin;
     const suggested = d.first ? suggestedOutFor(d.first, o) : "";
     const earlyMin = !override && !half && !d.open && d.last && suggested ? Math.round((Date.parse(suggested) - Date.parse(d.last)) / 60000) : 0;
-    return { ...d, booked: bk?.kind, bookedPart: bk?.part, override, request, lateExcused, late: wasLate && !lateExcused, leave, half, suggested, early: earlyMin > EARLY_GRACE_MIN ? earlyMin : 0 };
+    const early = earlyMin > EARLY_GRACE_MIN ? earlyMin : chosen?.kind === "early" && !d.open && d.last && suggested ? Math.max(1, Math.round((Date.parse(suggested) - Date.parse(d.last)) / 60000)) : 0;
+    return { ...d, booked: bk?.kind, bookedPart: bk?.part, override: chosen ? undefined : override, request, lateExcused, late: wasLate && !lateExcused, leave, half, suggested, early, chosen };
   });
 }
 
 const Status = ({ d }: { d: Day }) => (
-  <>{d.leave ? <span className={`pill ${d.booked ? "info" : "danger"}`}>{d.booked ? leaveLabel(d.booked) : d.override === "leave" ? "Leave" : "Absent"}</span> : null} {d.late ? <span className="pill warn">Late{d.request === "pending" ? " · approval asked" : d.request === "rejected" ? " · not approved" : ""}</span> : null} {d.half ? <span className="pill info">Half day{d.booked && !d.leave ? ` · ${leaveLabel(d.booked)}` : ""}</span> : null} {d.early ? <span className="pill warn" title={`Suggested log out was ${time(d.suggested)}`}>Left {hm(d.early)} early</span> : null}
+  <>{d.leave ? <span className={`pill ${d.booked ? "info" : "danger"}`}>{d.booked ? leaveLabel(d.booked) : d.override === "leave" ? "Leave" : "Absent"}</span> : null} {d.late ? <span className="pill warn">Late{d.request === "pending" ? " · approval asked" : d.request === "rejected" ? " · not approved" : ""}</span> : null} {d.half ? <span className="pill info" title={d.chosen?.kind === "half_day" ? `Chose half day: ${d.chosen.reason}` : undefined}>Half day{d.booked && !d.leave ? ` · ${leaveLabel(d.booked)}` : ""}</span> : null} {d.early ? <span className="pill warn" title={`Suggested log out was ${time(d.suggested)}${d.chosen?.kind === "early" ? `. Reason: ${d.chosen.reason}` : ""}`}>Left {hm(d.early)} early</span> : null}
+    {d.chosen?.reason ? <span className="note" title={d.chosen.reason}> “{d.chosen.reason.length > 40 ? `${d.chosen.reason.slice(0, 40)}…` : d.chosen.reason}”</span> : null}
     {!d.leave && !d.late && !d.half && !d.early ? <span className="pill ok">{d.open ? "Working" : d.override === "present" ? "Working day" : "Present"}</span> : null}
     {d.lateExcused ? <> <span className="pill ok">Late approved</span></> : null}
     {d.override ? <span className="note" title="Changed by your manager"> ✎</span> : null}</>
@@ -138,7 +147,13 @@ export default function Timesheet({ me, supabase, people, visible, clients, jobs
       supabase.from("attendance_overrides").select("*").gte("work_date", lo).lte("work_date", hi),
       supabase.from("late_requests").select("*").or(`status.eq.pending,and(work_date.gte.${lo},work_date.lte.${hi})`),
     ]);
-    setOverrides(o.error ? [] : (o.data as Override[]));
+    // Early leaving / Half day picked at log out count like a status, unless a manager set one for that day.
+    const el = await supabase.from("early_logouts").select("*").gte("work_date", lo).lte("work_date", hi);
+    const real = o.error ? [] : (o.data as Override[]);
+    const taken = new Set(real.map((x) => `${x.work_date}|${x.user_id}`));
+    const picked: Override[] = el.error ? [] : (el.data as EarlyLogout[]).filter((x) => !taken.has(`${x.work_date}|${x.user_id}`))
+      .map((x) => ({ user_id: x.user_id, work_date: x.work_date, status: x.kind, note: x.reason, chosen: true }));
+    setOverrides([...real, ...picked]);
     setRequests(r.error ? [] : (r.data as LateRequest[]));
     // Booked leave: anything that ends on or after the earliest date shown (so future leave shows too).
     const lv = await supabase.from("leave_requests").select("*").gte("end_date", lo < yearStart ? lo : yearStart).order("start_date");
@@ -177,7 +192,12 @@ export default function Timesheet({ me, supabase, people, visible, clients, jobs
   const dayLeave = leaves.find((l) => l.user_id === me.id && l.status === "approved" && l.start_date <= day && l.end_date >= day);
   const dayFuture = day > todayISO();
   const dayOpen = !dayFuture && !(dayLeave && dayLeave.part === "full") && (day >= todayISO() || me.role === "master" || (!!openShift && openShift.work_date === day));
-  const shiftFilled = !!openShift && entries.some((e) => e.user_id === me.id && e.work_date === openShift.work_date);
+  // Log out only once the day's timesheet has 8 hours (4 on a half day of leave). Master admins are free to log out.
+  const needFor = (d: string) => leaves.some((l) => l.user_id === me.id && l.status === "approved" && l.part !== "full" && l.start_date <= d && l.end_date >= d) ? HALF_DAY_TS_H : FULL_DAY_TS_H;
+  const shiftHours = openShift ? entries.filter((e) => e.user_id === me.id && e.work_date === openShift.work_date).reduce((t, e) => t + e.hours, 0) : 0;
+  const shiftNeed = !openShift || me.role === "master" ? 0 : needFor(openShift.work_date);
+  const shiftFilled = !!openShift && (me.role === "master" || shiftHours >= shiftNeed - 0.005);
+  const dayNeed = me.role === "master" ? 0 : needFor(day);
   // While clocked in, show the shift's own day (a shift that started before midnight stays on that day).
   const jumped = useRef("");
   useEffect(() => {
@@ -191,6 +211,17 @@ export default function Timesheet({ me, supabase, people, visible, clients, jobs
     if (error) { say(`That didn't work: ${error.message.replace(/clock out/g, "log out").replace(/clocked in/g, "logged in")}`, true); return; }
     say(kind === "clock_in" ? "Logged in" : "Logged out");
     load();
+  }
+  // Log out under the hours: save the choice (Early leaving or Half day) and the reason, then log out.
+  async function leaveEarly(kind: "early" | "half_day", reason: string) {
+    if (!openShift) return;
+    if (!reason.trim()) { say("Say why you are leaving early", true); return; }
+    setBusy(true);
+    const { error } = await supabase.from("early_logouts").upsert({ user_id: me.id, work_date: openShift.work_date, kind, reason: reason.trim().slice(0, 500), hours: Number(shiftHours.toFixed(2)) });
+    setBusy(false);
+    // Table not added yet: still let them log out.
+    if (error && !/early_logouts|schema cache|does not exist/i.test(error.message)) { say(`Not saved: ${error.message}`, true); return; }
+    await clock("clock_out");
   }
   async function takeBreak(kind: "start_break" | "end_break") {
     setBusy(true);
@@ -328,15 +359,17 @@ export default function Timesheet({ me, supabase, people, visible, clients, jobs
             {!dayOpen && !myDay.length ? <tr><td colSpan={5} className="note">{dayFuture ? "This day hasn't happened yet, so no time can be added." : dayLeave && dayLeave.part === "full" ? "You're on leave this day, so no time can be added." : "Nothing was recorded for this day."}</td></tr> : null}
             {dayOpen ? <EntryRow key={`new-${day}-${myDay.length}`} day={day} userId={me.id} clients={clients} jobs={jobs} supabase={supabase} say={say} onSaved={load} /> : null}
           </tbody>
-          {myDay.length ? <tfoot><tr className="tstotal"><td colSpan={2}>Total for {fmtDate(day)}</td><td className="mono" style={{ textAlign: "right" }}>{hrs(myHours)}</td><td className="note">{hm(myHours * 60)} across {dayLines(myDay).length} line{dayLines(myDay).length === 1 ? "" : "s"}</td><td /></tr></tfoot> : null}</table>
+          {myDay.length ? <tfoot><tr className="tstotal"><td colSpan={2}>Total for {fmtDate(day)}</td><td className="mono" style={{ textAlign: "right" }}>{hrs(myHours)}</td><td className="note">{hm(myHours * 60)} across {dayLines(myDay).length} line{dayLines(myDay).length === 1 ? "" : "s"}
+            {dayNeed && dayOpen ? <>{" · "}{myHours >= dayNeed - 0.005 ? <b className="oktxt">{dayNeed} h done</b> : <b className="warntxt">{hm(Math.max(0, dayNeed - myHours) * 60)} to go to {dayNeed} h</b>}
+              <div className={`tsprog${myHours >= dayNeed - 0.005 ? " done" : ""}`}><i style={{ width: `${Math.min(100, (myHours / dayNeed) * 100)}%` }} /></div></> : null}</td><td /></tr></tfoot> : null}</table>
       </div>
       {dayLeave && dayLeave.part !== "full" && dayOpen ? <p className="note" style={{ padding: "0 14px 12px", margin: 0 }}>Half day leave: add only the hours you worked (about 4h).</p> : null}
       {!dayOpen && !dayFuture && !(dayLeave && dayLeave.part === "full") ? <p className="note" style={{ padding: "0 14px 12px", margin: 0 }}>🔒 Previous days are locked and can&apos;t be changed. Ask your manager if something needs correcting.</p> : null}
     </div>
   );
   const mineEl = <MyTimesheet breaks={breaks} breaksOn={breaksOn} onBreak={takeBreak} me={me} supabase={supabase} embedded={canSeeTeam} month={mm} setMonth={setMm} att={att} entries={entries} leaves={leaves} requests={requests} overrides={overrides}
-    timers={timers} jobs={jobs} clients={clients} now={now} busy={busy} leaveMissing={leaveMissing} openShift={openShift} shiftFilled={shiftFilled}
-    day={day} setDay={setDay} onClock={clock} onExplain={askApproval} onSaved={load} say={say} dayEl={dayEl} />;
+    timers={timers} jobs={jobs} clients={clients} now={now} busy={busy} leaveMissing={leaveMissing} openShift={openShift} shiftFilled={shiftFilled} shiftHours={shiftHours} shiftNeed={shiftNeed}
+    day={day} setDay={setDay} onClock={clock} onLeaveEarly={leaveEarly} onExplain={askApproval} onSaved={load} say={say} dayEl={dayEl} />;
 
   if (!canSeeTeam) return mineEl;
 
@@ -489,13 +522,14 @@ const hmS = (m: number) => { const t = Math.max(0, Math.round(m)); return t < 60
 const leaveSpan = (l: LeaveReq) => { const a = Number(l.start_date.slice(8)), b = Number(l.end_date.slice(8)); const mon = new Date(`${l.end_date}T00:00:00`).toLocaleDateString("en-AU", { month: "short" });
   return l.start_date === l.end_date ? `${a} ${mon}` : l.start_date.slice(0, 7) === l.end_date.slice(0, 7) ? `${a}–${b} ${mon}` : `${fmtDate(l.start_date)} to ${fmtDate(l.end_date)}`; };
 
-function MyTimesheet({ breaks, breaksOn, onBreak, me, supabase, embedded, month, setMonth, att, entries, leaves, requests, overrides, timers, jobs, clients, now, busy, leaveMissing, openShift, shiftFilled,
-  day, setDay, onClock, onExplain, onSaved, say, dayEl }: {
+function MyTimesheet({ breaks, breaksOn, onBreak, me, supabase, embedded, month, setMonth, att, entries, leaves, requests, overrides, timers, jobs, clients, now, busy, leaveMissing, openShift, shiftFilled, shiftHours, shiftNeed,
+  day, setDay, onClock, onLeaveEarly, onExplain, onSaved, say, dayEl }: {
   me: Profile; supabase: SB; embedded: boolean; month: string; setMonth: (m: string) => void; att: Attendance[]; entries: TimeEntry[]; leaves: LeaveReq[]; requests: LateRequest[];
-  overrides: Override[]; timers: JobTimer[]; jobs: Job[]; clients: Client[]; now: number; busy: boolean; leaveMissing: boolean; openShift?: Attendance; shiftFilled: boolean;
-  day: string; setDay: (d: string) => void; onClock: (k: "clock_in" | "clock_out") => void; onExplain: (d: Day) => void; onSaved: () => void; say: (m: string, e?: boolean) => void; dayEl: React.ReactNode;
+  overrides: Override[]; timers: JobTimer[]; jobs: Job[]; clients: Client[]; now: number; busy: boolean; leaveMissing: boolean; openShift?: Attendance; shiftFilled: boolean; shiftHours: number; shiftNeed: number;
+  day: string; setDay: (d: string) => void; onClock: (k: "clock_in" | "clock_out") => void; onLeaveEarly: (kind: "early" | "half_day", reason: string) => void; onExplain: (d: Day) => void; onSaved: () => void; say: (m: string, e?: boolean) => void; dayEl: React.ReactNode;
   breaks: AttBreak[]; breaksOn: boolean; onBreak: (k: "start_break" | "end_break") => void;
 }) {
+  const [early, setEarly] = useState<{ kind: "early" | "half_day"; reason: string } | null>(null);
   const today = todayISO();
   const o = officeOf(me);
   const time = (ts: string | null) => localTime(ts, o);
@@ -652,14 +686,26 @@ function MyTimesheet({ breaks, breaksOn, onBreak, me, supabase, embedded, month,
           <div className="row" style={{ justifyContent: "space-between" }}><strong>{breaksOn ? <>Worked {hmS(tWork)} of {hmS(TARGET)}{tBrk >= 1 ? <span className="note"> (break {hmS(tBrk)} taken out)</span> : null}</> : <>Logged in {hmS(tMin)} of {hmS(o.shiftMin)}</>}</strong><span className="note">On jobs {hmS(tJobMin)}{tMin ? ` (${Math.round((tJobMin / tMin) * 100)}%)` : ""}</span></div>
           <div className="tbbar"><b style={{ width: `${Math.min(100, (Math.min(tJobMin, tMin) / DAY_IN) * 100)}%` }} /><i style={{ width: `${Math.min(100, (Math.max(0, tMin - tJobMin) / DAY_IN) * 100)}%` }} /></div>
           <span className="note">{onBrk ? <>☕ <strong>On a break</strong> since {time(onBrk.started_at)} · {hmS((now - Date.parse(onBrk.started_at)) / 60000)}. Press End break when you&apos;re back.</> : myTimer ? <>▶ Running now: <strong>{runJob ? clients.find((c) => c.id === runJob.client_id)?.name ?? "a job" : "a job"}</strong>{runJob ? ` · ${svcLabel(runJob.service)} ${runJob.period}` : ""} · {hmS(runMin)}</> : openShift ? "No job timer running. Start a job from My tasks so your time goes on the right job." : ""}</span>
-          {openShift && !shiftFilled ? <span className="pill warn" style={{ whiteSpace: "normal" }}>Add at least one timesheet line for {fmtDate(openShift.work_date)} (below) before you log out.</span> : null}
+          {openShift && shiftNeed ? (shiftFilled
+            ? <span className="pill ok" style={{ whiteSpace: "normal" }}>Timesheet {Number(shiftHours.toFixed(2))} h. You can log out.</span>
+            : <span className="pill warn" style={{ whiteSpace: "normal" }}>Timesheet {Number(shiftHours.toFixed(2))} h of {shiftNeed} h. Add {hmS(Math.max(0, shiftNeed - shiftHours) * 60)} more for {fmtDate(openShift.work_date)} (below) before you log out, or leave early.</span>) : null}
+          {openShift && !shiftFilled && early ? <div className="earlyout">
+            <div className="seg" role="radiogroup" aria-label="Why you are logging out now">
+              <button type="button" role="radio" aria-checked={early.kind === "early"} className={early.kind === "early" ? "on" : undefined} onClick={() => setEarly({ ...early, kind: "early" })}>Early leaving</button>
+              <button type="button" role="radio" aria-checked={early.kind === "half_day"} className={early.kind === "half_day" ? "on" : undefined} onClick={() => setEarly({ ...early, kind: "half_day" })}>Half day</button></div>
+            <input id="early-reason" type="text" maxLength={500} placeholder="Reason (your manager sees this)" value={early.reason} onChange={(e) => setEarly({ ...early, reason: e.target.value })} />
+            <div className="row" style={{ gap: 6 }}><button type="button" onClick={() => setEarly(null)}>Cancel</button>
+              <button type="button" className="primary" disabled={busy || !early.reason.trim()} onClick={() => onLeaveEarly(early.kind, early.reason)}>Log out ({early.kind === "early" ? "early leaving" : "half day"})</button></div>
+          </div> : null}
         </div>
         <div className="tb-r">
           {openShift && breaksOn ? (onBrk
             ? <button type="button" className="primary" disabled={busy} onClick={() => onBreak("end_break")}>End break</button>
             : <button type="button" disabled={busy} onClick={() => onBreak("start_break")}>☕ Start break</button>) : null}
           {openShift
-            ? <button type="button" className="primary" disabled={busy || !shiftFilled} title={shiftFilled ? undefined : "Fill in your timesheet first"} onClick={() => onClock("clock_out")}>Log out for the day</button>
+            ? (shiftFilled ? <button type="button" className="primary" disabled={busy} onClick={() => onClock("clock_out")}>Log out for the day</button>
+              : <><button type="button" className="primary" disabled title={`Fill in ${shiftNeed} hours in your timesheet first`}>Log out for the day</button>
+                {!early ? <button type="button" className="link" onClick={() => setEarly({ kind: "early", reason: "" })}>Leaving early or half day?</button> : null}</>)
             : <button type="button" className="primary" disabled={busy} onClick={() => onClock("clock_in")}>Log in</button>}
         </div>
       </div>
@@ -804,29 +850,41 @@ function MyTimesheet({ breaks, breaksOn, onBreak, me, supabase, embedded, month,
   );
 }
 
+/** "16:15:00" to minutes after midnight, or NaN. */
+const tMin = (t: string | null | undefined) => { const m = /^(\d{1,2}):(\d{2})/.exec(t ?? ""); return m ? Number(m[1]) * 60 + Number(m[2]) : NaN; };
+/** "16:15" to "4:15pm". */
+const tTxt = (t: string | null | undefined) => { const n = tMin(t); if (isNaN(n)) return ""; const h = Math.floor(n / 60), m = n % 60; return `${h % 12 || 12}:${String(m).padStart(2, "0")}${h < 12 ? "am" : "pm"}`; };
+
 function EntryRow({ e, day, locked, userId, clients, jobs, supabase, say, onSaved }: {
   e?: TimeEntry; day?: string; locked?: boolean; userId: string; clients: Client[]; jobs: Job[]; supabase: SB; say: (m: string, er?: boolean) => void; onSaved: () => void;
 }) {
-  const [v, setV] = useState({ client_id: e?.client_id ?? "", job_id: e?.job_id ?? "", hours: e ? String(e.hours) : "", description: e?.description ?? "" });
+  const init = () => ({ client_id: e?.client_id ?? "", job_id: e?.job_id ?? "", start: (e?.start_time ?? "").slice(0, 5), end: (e?.end_time ?? "").slice(0, 5), description: e?.description ?? "" });
+  const [v, setV] = useState(init);
   const [busy, setBusy] = useState(false);
   const [editing, setEditing] = useState(false);
   // Lodged and completed jobs are closed for new time.
   const clientJobs = useMemo(() => jobs.filter((j) => j.client_id === v.client_id && (ST[j.status]?.open !== false || j.id === v.job_id)), [jobs, v.client_id, v.job_id]);
-  const dirty = !e || v.client_id !== (e.client_id ?? "") || v.job_id !== (e.job_id ?? "") || Number(v.hours) !== e.hours || v.description !== e.description;
+  // Hours come from the start and end time. An old line without times keeps its hours until times are added.
+  const span = tMin(v.end) - tMin(v.start);
+  const hours = span > 0 ? Math.round((span / 60) * 100) / 100 : !v.start && !v.end && e ? e.hours : NaN;
+  const dirty = !e || JSON.stringify(v) !== JSON.stringify(init());
 
   async function save() {
-    const hours = Number(v.hours);
-    if (!(hours > 0 && hours <= 24)) { say("Enter hours between 0.25 and 24, for example 1.5", true); return; }
+    if ((v.start || v.end || !e) && !(span > 0)) { say(v.start && v.end ? "The end time must be after the start time" : "Enter the start and end time", true); return; }
+    if (!(hours > 0 && hours <= 24)) { say("Enter the start and end time", true); return; }
     if (!v.description.trim() && !v.client_id) { say("Pick a client or say what you worked on", true); return; }
     setBusy(true);
-    const row = { client_id: v.client_id || null, job_id: v.job_id || null, hours, description: v.description.trim() };
-    const { error } = e
-      ? await supabase.from("timesheet_entries").update(row).eq("id", e.id)
-      : await supabase.from("timesheet_entries").insert({ ...row, work_date: day, user_id: userId });
+    const base = { client_id: v.client_id || null, job_id: v.job_id || null, hours, description: v.description.trim() };
+    const row = v.start && v.end ? { ...base, start_time: v.start, end_time: v.end } : base;
+    const write = (r: object) => e ? supabase.from("timesheet_entries").update(r).eq("id", e.id) : supabase.from("timesheet_entries").insert({ ...r, work_date: day, user_id: userId });
+    let { error } = await write(row);
+    // Start and end time columns not added yet: save the hours on their own.
+    if (error && /start_time|end_time/.test(error.message)) ({ error } = await write(base));
     setBusy(false);
     if (error) { say(`Not saved: ${error.message}`, true); return; }
     say(e ? "Saved" : "Added");
     setEditing(false);
+    if (!e) setV({ client_id: "", job_id: "", start: v.end, end: "", description: "" });
     onSaved();
   }
   async function remove() {
@@ -836,26 +894,31 @@ function EntryRow({ e, day, locked, userId, clients, jobs, supabase, say, onSave
     onSaved();
   }
 
-  // Saved lines show as plain text; the blank row at the bottom is the only form.
+  // Saved lines show as plain text; the row at the bottom is the form for a new line.
   if (e && (locked || !editing)) {
     const c = clients.find((x) => x.id === e.client_id);
     const j = jobs.find((x) => x.id === e.job_id);
-    return <tr><td>{c?.name ?? "General / admin"}</td><td>{j ? `${svcLabel(j.service)} · ${j.period}` : "—"}</td><td className="mono" style={{ textAlign: "right" }}>{e.hours} h</td><td style={{ whiteSpace: "pre-wrap" }}>{e.description}</td>
-      <td style={{ textAlign: "right", whiteSpace: "nowrap" }}>{locked ? null : <><button type="button" className="link" onClick={() => setEditing(true)}>Edit</button><button type="button" className="link" onClick={remove} style={{ marginLeft: 8 }}>Remove</button></>}</td></tr>;
+    return <tr><td>{c?.name ?? "General / admin"}</td><td>{j ? `${svcLabel(j.service)} · ${j.period}` : "—"}</td><td className="mono" style={{ textAlign: "right" }}>{Number(e.hours.toFixed(2))} h</td>
+      <td>{e.start_time && e.end_time ? <div className="tsess"><span className="tchip">{tTxt(e.start_time)}–{tTxt(e.end_time)}<i>{Number(e.hours.toFixed(2))}h</i></span></div> : null}
+        {e.description ? <div className="tcomment" style={{ whiteSpace: "pre-wrap" }}>{e.description}</div> : <div className="note tcomment">No comment</div>}</td>
+      <td style={{ textAlign: "right", whiteSpace: "nowrap" }}>{locked ? null : <><button type="button" className="link" onClick={() => { setV(init()); setEditing(true); }}>Edit</button><button type="button" className="link" onClick={remove} style={{ marginLeft: 8 }}>Remove</button></>}</td></tr>;
   }
   return (
-    <tr>
-      <td><ClientPicker clients={clients} value={v.client_id} placeholder="Search client…" onChange={(id) => setV({ ...v, client_id: id, job_id: "" })} style={{ maxWidth: 200 }} /></td>
-      <td><select aria-label="Job" value={v.job_id} onChange={(x) => setV({ ...v, job_id: x.target.value })} disabled={!v.client_id} style={{ maxWidth: 170 }}>
-        <option value="">—</option>{clientJobs.map((j) => <option key={j.id} value={j.id}>{svcLabel(j.service)} · {j.period}</option>)}</select></td>
-      <td style={{ textAlign: "right" }}><input aria-label="Hours" type="number" min="0.25" max="24" step="0.25" value={v.hours} onChange={(x) => setV({ ...v, hours: x.target.value })} style={{ width: 72 }} /></td>
-      <td><textarea aria-label="What you did" rows={Math.min(6, Math.max(2, v.description.split("\n").length))} value={v.description} onChange={(x) => setV({ ...v, description: x.target.value })}
-        placeholder="Detail comment: what you did on this job, what is left, anything to follow up" style={{ minWidth: 260, width: "100%", resize: "vertical", font: "inherit" }}
+    <tr className={e ? undefined : "tsadd"}>
+      <td><ClientPicker clients={clients} value={v.client_id} placeholder="Client, or leave for General / admin" onChange={(id) => setV({ ...v, client_id: id, job_id: "" })} style={{ maxWidth: 220 }} /></td>
+      <td><select aria-label="Job" value={v.job_id} onChange={(x) => setV({ ...v, job_id: x.target.value })} disabled={!v.client_id} style={{ maxWidth: 190 }}>
+        <option value="">{v.client_id ? "Pick job…" : "—"}</option>{clientJobs.map((j) => <option key={j.id} value={j.id}>{svcLabel(j.service)} · {j.period}</option>)}</select></td>
+      <td className="mono" style={{ textAlign: "right", whiteSpace: "nowrap" }}><b>{hours > 0 ? `${Number(hours.toFixed(2))} h` : "— h"}</b><div className="note" style={{ fontSize: 11 }}>worked out</div></td>
+      <td>
+        <div className="row tstimes" style={{ gap: 6 }}><input aria-label="Start time" id={e ? undefined : "ts-start"} type="time" value={v.start} onChange={(x) => setV({ ...v, start: x.target.value })} />
+          <span className="note">to</span><input aria-label="End time" id={e ? undefined : "ts-end"} type="time" value={v.end} onChange={(x) => setV({ ...v, end: x.target.value })} /></div>
+        <textarea aria-label="Comment" rows={Math.min(6, Math.max(2, v.description.split("\n").length))} value={v.description} onChange={(x) => setV({ ...v, description: x.target.value })}
+        placeholder="Comment: the work you did (e.g. client calls, emails), what is left, anything to follow up" style={{ minWidth: 260, width: "100%", resize: "vertical", font: "inherit", marginTop: 6 }}
         onKeyDown={(x) => { if (x.key === "Enter" && !x.shiftKey && dirty) { x.preventDefault(); save(); } }} />
         <span className="note" style={{ fontSize: 11 }}>Enter to save · Shift+Enter for a new line</span></td>
       <td style={{ textAlign: "right", whiteSpace: "nowrap" }}>
-        {dirty ? <button type="button" className={e ? undefined : "primary"} disabled={busy} onClick={save}>{e ? "Save" : "Add"}</button> : null}
-        {e ? <button type="button" className="link" onClick={() => { setEditing(false); setV({ client_id: e.client_id ?? "", job_id: e.job_id ?? "", hours: String(e.hours), description: e.description }); }} style={{ marginLeft: 6 }}>Cancel</button> : null}
+        {dirty ? <button type="button" className={e ? undefined : "primary"} disabled={busy} onClick={save}>{e ? "Save" : "+ Add line"}</button> : null}
+        {e ? <button type="button" className="link" onClick={() => { setEditing(false); setV(init()); }} style={{ marginLeft: 6 }}>Cancel</button> : null}
       </td>
     </tr>
   );
