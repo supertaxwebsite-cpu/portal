@@ -133,6 +133,9 @@ export interface TimeEntry {
   /** Lines added by hand: start and end time (HH:MM:SS); the hours are worked out from them. */
   start_time?: string | null;
   end_time?: string | null;
+  /** Typed by hand for a one-off client or job that isn't in the system (no client or job record is made). */
+  client_text?: string | null;
+  job_text?: string | null;
 }
 
 /** A break during the working day (Start break / End break), times from the server clock. */

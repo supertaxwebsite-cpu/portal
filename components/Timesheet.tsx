@@ -459,7 +459,7 @@ export default function Timesheet({ me, supabase, people, visible, clients, jobs
                 <tbody>{lines.map((g) => {
                   const ps = g.map((e) => ({ e, t: timerParts(e) }));
                   const comment = ps.map(({ e, t }) => (t ? t.comment : e.description)).filter(Boolean).join("\n");
-                  return <tr key={g[0].id}><td>{clientName(g[0].client_id) || "General / admin"}</td><td>{jobLabel(g[0].job_id) || "—"}</td>
+                  return <tr key={g[0].id}><td>{clientName(g[0].client_id) || g[0].client_text || "General / admin"}</td><td>{jobLabel(g[0].job_id) || g[0].job_text || "—"}</td>
                     <td className="mono" style={{ textAlign: "right" }}>{hrs(g.reduce((x, e) => x + Number(e.hours), 0))}</td>
                     <td>{ps.some((x) => x.t) ? <div className="tsess">{ps.map(({ e, t }) => t ? <span key={e.id} className="tchip">🔒 {t.start}{t.end ? `–${t.end}` : ""}{t.label ? ` · ${t.label}` : ""}<i>{Number(Number(e.hours).toFixed(2))}h</i></span> : null)}</div> : <span className="pill">Added by hand</span>}
                       {comment ? <div className="tcomment">{comment}</div> : <div className="note tcomment">No comment</div>}</td></tr>;
@@ -858,7 +858,7 @@ const tTxt = (t: string | null | undefined) => { const n = tMin(t); if (isNaN(n)
 function EntryRow({ e, day, locked, userId, clients, jobs, supabase, say, onSaved }: {
   e?: TimeEntry; day?: string; locked?: boolean; userId: string; clients: Client[]; jobs: Job[]; supabase: SB; say: (m: string, er?: boolean) => void; onSaved: () => void;
 }) {
-  const init = () => ({ client_id: e?.client_id ?? "", job_id: e?.job_id ?? "", start: (e?.start_time ?? "").slice(0, 5), end: (e?.end_time ?? "").slice(0, 5), description: e?.description ?? "" });
+  const init = () => ({ client_id: e?.client_id ?? "", job_id: e?.job_id ?? "", client_text: e?.client_text ?? "", job_text: e?.job_text ?? "", typeJob: !!e?.job_text, start: (e?.start_time ?? "").slice(0, 5), end: (e?.end_time ?? "").slice(0, 5), description: e?.description ?? "" });
   const [v, setV] = useState(init);
   const [busy, setBusy] = useState(false);
   const [editing, setEditing] = useState(false);
@@ -872,19 +872,21 @@ function EntryRow({ e, day, locked, userId, clients, jobs, supabase, say, onSave
   async function save() {
     if ((v.start || v.end || !e) && !(span > 0)) { say(v.start && v.end ? "The end time must be after the start time" : "Enter the start and end time", true); return; }
     if (!(hours > 0 && hours <= 24)) { say("Enter the start and end time", true); return; }
-    if (!v.description.trim() && !v.client_id) { say("Pick a client or say what you worked on", true); return; }
+    if (!v.description.trim() && !v.client_id && !v.client_text.trim()) { say("Pick or type a client, or say what you worked on", true); return; }
     setBusy(true);
-    const base = { client_id: v.client_id || null, job_id: v.job_id || null, hours, description: v.description.trim() };
-    const row = v.start && v.end ? { ...base, start_time: v.start, end_time: v.end } : base;
+    const cText = v.client_id ? "" : v.client_text.trim().slice(0, 200), jText = v.typeJob ? v.job_text.trim().slice(0, 200) : "";
+    const base = { client_id: v.client_id || null, job_id: v.typeJob ? null : v.job_id || null, hours, description: v.description.trim() };
+    const row = { ...base, client_text: cText || null, job_text: jText || null, ...(v.start && v.end ? { start_time: v.start, end_time: v.end } : {}) };
     const write = (r: object) => e ? supabase.from("timesheet_entries").update(r).eq("id", e.id) : supabase.from("timesheet_entries").insert({ ...r, work_date: day, user_id: userId });
     let { error } = await write(row);
     // Start and end time columns not added yet: save the hours on their own.
-    if (error && /start_time|end_time/.test(error.message)) ({ error } = await write(base));
+    // New columns not added yet: save the hours, with any typed client and job at the start of the comment.
+    if (error && /start_time|end_time|client_text|job_text/.test(error.message)) ({ error } = await write({ ...base, description: [[cText, jText].filter(Boolean).join(" · "), base.description].filter(Boolean).join("\n") }));
     setBusy(false);
     if (error) { say(`Not saved: ${error.message}`, true); return; }
     say(e ? "Saved" : "Added");
     setEditing(false);
-    if (!e) setV({ client_id: "", job_id: "", start: v.end, end: "", description: "" });
+    if (!e) setV({ client_id: "", job_id: "", client_text: "", job_text: "", typeJob: false, start: v.end, end: "", description: "" });
     onSaved();
   }
   async function remove() {
@@ -898,16 +900,24 @@ function EntryRow({ e, day, locked, userId, clients, jobs, supabase, say, onSave
   if (e && (locked || !editing)) {
     const c = clients.find((x) => x.id === e.client_id);
     const j = jobs.find((x) => x.id === e.job_id);
-    return <tr><td>{c?.name ?? "General / admin"}</td><td>{j ? `${svcLabel(j.service)} · ${j.period}` : "—"}</td><td className="mono" style={{ textAlign: "right" }}>{Number(e.hours.toFixed(2))} h</td>
+    return <tr><td>{c?.name ?? e.client_text ?? "General / admin"}{!c && e.client_text ? <span className="note" title="Typed by hand, not in the system"> ✎</span> : null}</td><td>{j ? `${svcLabel(j.service)} · ${j.period}` : e.job_text || "—"}</td><td className="mono" style={{ textAlign: "right" }}>{Number(e.hours.toFixed(2))} h</td>
       <td>{e.start_time && e.end_time ? <div className="tsess"><span className="tchip">{tTxt(e.start_time)}–{tTxt(e.end_time)}<i>{Number(e.hours.toFixed(2))}h</i></span></div> : null}
         {e.description ? <div className="tcomment" style={{ whiteSpace: "pre-wrap" }}>{e.description}</div> : <div className="note tcomment">No comment</div>}</td>
       <td style={{ textAlign: "right", whiteSpace: "nowrap" }}>{locked ? null : <><button type="button" className="link" onClick={() => { setV(init()); setEditing(true); }}>Edit</button><button type="button" className="link" onClick={remove} style={{ marginLeft: 8 }}>Remove</button></>}</td></tr>;
   }
   return (
     <tr className={e ? undefined : "tsadd"}>
-      <td><ClientPicker clients={clients} value={v.client_id} placeholder="Client, or leave for General / admin" onChange={(id) => setV({ ...v, client_id: id, job_id: "" })} style={{ maxWidth: 220 }} /></td>
-      <td><select aria-label="Job" value={v.job_id} onChange={(x) => setV({ ...v, job_id: x.target.value })} disabled={!v.client_id} style={{ maxWidth: 190 }}>
-        <option value="">{v.client_id ? "Pick job…" : "—"}</option>{clientJobs.map((j) => <option key={j.id} value={j.id}>{svcLabel(j.service)} · {j.period}</option>)}</select></td>
+      <td>{v.client_text && !v.client_id
+        ? <span className="tsfree"><input aria-label="Client (typed)" type="text" maxLength={200} value={v.client_text} onChange={(x) => setV({ ...v, client_text: x.target.value })} style={{ maxWidth: 190 }} />
+            <button type="button" className="link" title="Pick a client from the system instead" onClick={() => setV({ ...v, client_text: "", typeJob: false, job_text: "" })}>×</button>
+            <div className="note" style={{ fontSize: 11 }}>Not in the system, saved on this line only</div></span>
+        : <ClientPicker clients={clients} value={v.client_id} placeholder="Search or type a client" createLabel={(t) => `✎ Use “${t}” (not in the system)`}
+            onCreate={(n) => { if (n) setV({ ...v, client_id: "", client_text: n, job_id: "", typeJob: true }); }} onChange={(id) => setV({ ...v, client_id: id, client_text: "", job_id: "", typeJob: false })} style={{ maxWidth: 220 }} />}</td>
+      <td>{v.typeJob || (v.client_text && !v.client_id)
+        ? <span className="tsfree"><input aria-label="Job or work (typed)" type="text" maxLength={200} placeholder="Type the job or work" value={v.job_text} onChange={(x) => setV({ ...v, job_text: x.target.value })} style={{ maxWidth: 180 }} />
+            {v.client_id ? <button type="button" className="link" title="Pick a job instead" onClick={() => setV({ ...v, typeJob: false, job_text: "" })}>×</button> : null}</span>
+        : <select aria-label="Job" value={v.job_id} onChange={(x) => x.target.value === "__type" ? setV({ ...v, job_id: "", typeJob: true }) : setV({ ...v, job_id: x.target.value })} style={{ maxWidth: 190 }}>
+          <option value="">{v.client_id ? "Pick job…" : "—"}</option>{clientJobs.map((j) => <option key={j.id} value={j.id}>{svcLabel(j.service)} · {j.period}</option>)}<option value="__type">✎ Type the job or work…</option></select>}</td>
       <td className="mono" style={{ textAlign: "right", whiteSpace: "nowrap" }}><b>{hours > 0 ? `${Number(hours.toFixed(2))} h` : "— h"}</b><div className="note" style={{ fontSize: 11 }}>worked out</div></td>
       <td>
         <div className="row tstimes" style={{ gap: 6 }}><input aria-label="Start time" id={e ? undefined : "ts-start"} type="time" value={v.start} onChange={(x) => setV({ ...v, start: x.target.value })} />

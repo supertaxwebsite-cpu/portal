@@ -3584,3 +3584,8 @@ create policy "change own early logout" on public.early_logouts
   for update to authenticated using (user_id = auth.uid()) with check (user_id = auth.uid());
 revoke all on public.early_logouts from anon;
 grant select, insert, update on public.early_logouts to authenticated;
+
+-- Practice Desk: timesheet lines can carry a typed client and job (one-off work not in the system).
+-- Add-only. Safe to run more than once. No client or job record is created.
+alter table public.timesheet_entries add column if not exists client_text text check (client_text is null or length(client_text) <= 200);
+alter table public.timesheet_entries add column if not exists job_text text check (job_text is null or length(job_text) <= 200);

@@ -4,8 +4,10 @@ import { useEffect, useId, useMemo, useRef, useState } from "react";
 interface C { id: string; name: string; abn?: string }
 
 /** Type-to-search client picker (name or ABN). Works like a select: value is the client id. */
-export default function ClientPicker({ clients, value, onChange, onCreate, id, disabled, required, placeholder = "Search clients…", emptyLabel, style }: {
+export default function ClientPicker({ clients, value, onChange, onCreate, createLabel, id, disabled, required, placeholder = "Search clients…", emptyLabel, style }: {
   onCreate?: (typedName: string) => void;
+  /** Wording of the create option, e.g. "Use “Acme” (not in the system)". */
+  createLabel?: (typed: string) => string;
   clients: C[]; value: string; onChange: (id: string) => void; id?: string; disabled?: boolean; required?: boolean;
   placeholder?: string; emptyLabel?: string; style?: React.CSSProperties;
 }) {
@@ -57,7 +59,7 @@ export default function ClientPicker({ clients, value, onChange, onCreate, id, d
     if (o.id === "__new") { setOpen(false); onCreate?.(typed ? text.trim() : ""); return; }
     onChange(o.id); setText(o.id ? o.label : ""); setOpen(false);
   };
-  if (onCreate) opts.push({ id: "__new", label: typed ? `+ Add new client “${text.trim()}”` : "+ Add a new client" });
+  if (onCreate && (!createLabel || typed)) opts.push({ id: "__new", label: createLabel ? createLabel(text.trim()) : typed ? `+ Add new client “${text.trim()}”` : "+ Add a new client" });
   return (
     <div className="picker" style={style}>
       <input ref={inputRef} id={id} type="text" role="combobox" aria-expanded={open} aria-controls={listId} aria-autocomplete="list" autoComplete="off"

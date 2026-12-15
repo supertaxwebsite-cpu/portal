@@ -1044,3 +1044,4 @@ tr.tsadd td{background:color-mix(in srgb,var(--accent) 5%,transparent);vertical-
 .tsprog{height:8px;border-radius:4px;background:var(--line);overflow:hidden;margin-top:6px;max-width:320px}.tsprog i{display:block;height:100%;background:var(--warn)}.tsprog.done i{background:var(--ok)}
 .oktxt{color:var(--ok)}.warntxt{color:var(--warn)}
 .earlyout{display:grid;gap:8px;margin-top:8px;padding:10px;border:1px solid var(--line);border-radius:8px;background:var(--surface-2)}.earlyout input{width:100%}
+.tsfree{display:inline-flex;flex-wrap:wrap;align-items:center;gap:4px}
