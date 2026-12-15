@@ -1051,3 +1051,4 @@ tr.tsadd td{background:color-mix(in srgb,var(--accent) 5%,transparent);vertical-
 .latecount .dots i.used{background:var(--warn);border-color:var(--warn);color:#fff}.latecount .dots i.over{background:var(--danger);border-color:var(--danger);color:#fff}
 .latealert{display:grid;gap:8px;background:var(--danger-soft);border:1px solid var(--danger);border-radius:8px;padding:12px;margin-top:6px}.latealert b{color:var(--danger)}.latealert input{width:100%}
 .belllist .bellact{gap:6px;padding:0 12px 10px}
+.tshm{display:inline-flex;align-items:center;gap:3px}.tshm input{width:52px;text-align:right}

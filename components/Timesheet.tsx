@@ -887,7 +887,9 @@ const tTxt = (t: string | null | undefined) => { const n = tMin(t); if (isNaN(n)
 function EntryRow({ e, day, locked, userId, clients, jobs, supabase, say, onSaved }: {
   e?: TimeEntry; day?: string; locked?: boolean; userId: string; clients: Client[]; jobs: Job[]; supabase: SB; say: (m: string, er?: boolean) => void; onSaved: () => void;
 }) {
-  const init = () => ({ client_id: e?.client_id ?? "", job_id: e?.job_id ?? "", client_text: e?.client_text ?? "", job_text: e?.job_text ?? "", typeJob: !!e?.job_text, start: (e?.start_time ?? "").slice(0, 5), end: (e?.end_time ?? "").slice(0, 5), description: e?.description ?? "" });
+  const init = () => ({ client_id: e?.client_id ?? "", job_id: e?.job_id ?? "", client_text: e?.client_text ?? "", job_text: e?.job_text ?? "", typeJob: !!e?.job_text, start: (e?.start_time ?? "").slice(0, 5), end: (e?.end_time ?? "").slice(0, 5), description: e?.description ?? "",
+    // Hours and minutes typed by hand (used when there is no start and end time).
+    mh: e && !e.start_time ? String(Math.floor(e.hours)) : "", mm: e && !e.start_time ? String(Math.round((e.hours % 1) * 60)) : "" });
   const [v, setV] = useState(init);
   const [busy, setBusy] = useState(false);
   const [editing, setEditing] = useState(false);
@@ -895,12 +897,14 @@ function EntryRow({ e, day, locked, userId, clients, jobs, supabase, say, onSave
   const clientJobs = useMemo(() => jobs.filter((j) => j.client_id === v.client_id && (ST[j.status]?.open !== false || j.id === v.job_id)), [jobs, v.client_id, v.job_id]);
   // Hours come from the start and end time. An old line without times keeps its hours until times are added.
   const span = tMin(v.end) - tMin(v.start);
-  const hours = span > 0 ? Math.round((span / 60) * 100) / 100 : !v.start && !v.end && e ? e.hours : NaN;
+  const typed = (Number(v.mh) || 0) + (Number(v.mm) || 0) / 60;
+  const useTimes = !!(v.start && v.end);
+  const hours = useTimes ? (span > 0 ? Math.round((span / 60) * 100) / 100 : NaN) : typed > 0 ? Math.round(typed * 100) / 100 : NaN;
   const dirty = !e || JSON.stringify(v) !== JSON.stringify(init());
 
   async function save() {
-    if ((v.start || v.end || !e) && !(span > 0)) { say(v.start && v.end ? "The end time must be after the start time" : "Enter the start and end time", true); return; }
-    if (!(hours > 0 && hours <= 24)) { say("Enter the start and end time", true); return; }
+    if (useTimes && !(span > 0)) { say("The end time must be after the start time", true); return; }
+    if (!(hours > 0 && hours <= 24)) { say("Enter the hours and minutes, or the start and end time", true); return; }
     if (!v.description.trim() && !v.client_id && !v.client_text.trim()) { say("Pick or type a client, or say what you worked on", true); return; }
     setBusy(true);
     const cText = v.client_id ? "" : v.client_text.trim().slice(0, 200), jText = v.typeJob ? v.job_text.trim().slice(0, 200) : "";
@@ -915,7 +919,7 @@ function EntryRow({ e, day, locked, userId, clients, jobs, supabase, say, onSave
     if (error) { say(`Not saved: ${error.message}`, true); return; }
     say(e ? "Saved" : "Added");
     setEditing(false);
-    if (!e) setV({ client_id: "", job_id: "", client_text: "", job_text: "", typeJob: false, start: v.end, end: "", description: "" });
+    if (!e) setV({ client_id: "", job_id: "", client_text: "", job_text: "", typeJob: false, start: v.end, end: "", description: "", mh: "", mm: "" });
     onSaved();
   }
   async function remove() {
@@ -947,7 +951,11 @@ function EntryRow({ e, day, locked, userId, clients, jobs, supabase, say, onSave
             {v.client_id ? <button type="button" className="link" title="Pick a job instead" onClick={() => setV({ ...v, typeJob: false, job_text: "" })}>×</button> : null}</span>
         : <select aria-label="Job" value={v.job_id} onChange={(x) => x.target.value === "__type" ? setV({ ...v, job_id: "", typeJob: true }) : setV({ ...v, job_id: x.target.value })} style={{ maxWidth: 190 }}>
           <option value="">{v.client_id ? "Pick job…" : "—"}</option>{clientJobs.map((j) => <option key={j.id} value={j.id}>{svcLabel(j.service)} · {j.period}</option>)}<option value="__type">✎ Type the job or work…</option></select>}</td>
-      <td className="mono" style={{ textAlign: "right", whiteSpace: "nowrap" }}><b>{hours > 0 ? `${Number(hours.toFixed(2))} h` : "— h"}</b><div className="note" style={{ fontSize: 11 }}>worked out</div></td>
+      <td className="mono" style={{ textAlign: "right", whiteSpace: "nowrap" }}>{useTimes
+        ? <><b>{hours > 0 ? `${Number(hours.toFixed(2))} h` : "— h"}</b><div className="note" style={{ fontSize: 11 }}>from the times</div></>
+        : <><span className="tshm"><input aria-label="Hours" type="number" min="0" max="24" step="1" placeholder="0" value={v.mh} onChange={(x) => setV({ ...v, mh: x.target.value })} />h
+            <input aria-label="Minutes" type="number" min="0" max="59" step="5" placeholder="0" value={v.mm} onChange={(x) => setV({ ...v, mm: x.target.value })} />m</span>
+          <div className="note" style={{ fontSize: 11 }}>or use start and end time</div></>}</td>
       <td>
         <div className="row tstimes" style={{ gap: 6 }}><input aria-label="Start time" id={e ? undefined : "ts-start"} type="time" value={v.start} onChange={(x) => setV({ ...v, start: x.target.value })} />
           <span className="note">to</span><input aria-label="End time" id={e ? undefined : "ts-end"} type="time" value={v.end} onChange={(x) => setV({ ...v, end: x.target.value })} /></div>
