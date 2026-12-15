@@ -3634,3 +3634,8 @@ create trigger late_request_notify after insert or update of status on public.la
 
 -- The old "3 or more late starts" alert is replaced by the approval request above.
 drop trigger if exists attendance_late_alert on public.attendance;
+
+-- Practice Desk: bring back the "late 3 or more times this month" alert to the team leader (or master admins).
+drop trigger if exists attendance_late_alert on public.attendance;
+create trigger attendance_late_alert after insert on public.attendance
+  for each row execute function public.notify_late_start();
