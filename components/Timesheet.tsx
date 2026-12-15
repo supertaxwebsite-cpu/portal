@@ -24,6 +24,8 @@ const hrs = (n: number) => `${Number(n.toFixed(2))} h`;
 const EARLY_GRACE_MIN = 5;
 /** Timesheet hours needed before logging out: a full day, or a half day of leave. */
 const FULL_DAY_TS_H = 8, HALF_DAY_TS_H = 4;
+/** Late arrivals allowed each month before each one needs the manager's approval. */
+export const LATE_ALLOWED = 4;
 const addDays = (d: string, n: number) => { const [y, m, dd] = d.split("-").map(Number); const x = new Date(Date.UTC(y, m - 1, dd + n)); return x.toISOString().slice(0, 10); };
 
 export interface Override { user_id: string; work_date: string; status: "present" | "leave" | "half_day" | "early"; note: string; /** Chosen by the person when logging out under the hours, not set by a manager. */ chosen?: boolean }
@@ -216,6 +218,7 @@ export default function Timesheet({ me, supabase, people, visible, clients, jobs
   async function leaveEarly(kind: "early" | "half_day", reason: string) {
     if (!openShift) return;
     if (!reason.trim()) { say("Say why you are leaving early", true); return; }
+    if (lateNeedsReason) { say("Send the reason for being late to your manager first", true); return; }
     setBusy(true);
     const { error } = await supabase.from("early_logouts").upsert({ user_id: me.id, work_date: openShift.work_date, kind, reason: reason.trim().slice(0, 500), hours: Number(shiftHours.toFixed(2)) });
     setBusy(false);
@@ -237,6 +240,21 @@ export default function Timesheet({ me, supabase, people, visible, clients, jobs
   }
 
   const myMonth = buildDays(att, entries, [me], monthStart, todayISO(), now, overrides, requests, leaves);
+  // Late arrivals: 4 a month are allowed. From the 5th, the day needs a reason sent to the manager before logging out.
+  const myLates = myMonth.filter((d) => d.first && (d.late || d.lateExcused)).sort((x, y) => x.date.localeCompare(y.date));
+  const lateNo = openShift ? myLates.findIndex((d) => d.date === openShift.work_date) + 1 : 0;
+  const lateReq = openShift ? requests.find((r) => r.user_id === me.id && r.work_date === openShift.work_date) : undefined;
+  const lateNeedsReason = me.role !== "master" && lateNo > LATE_ALLOWED && !lateReq;
+  const leaderName = me.reports_to ? name(me.reports_to) : "the master admins";
+  async function sendLate(reason: string) {
+    if (!openShift || !reason.trim()) { say("Write the reason first", true); return; }
+    setBusy(true);
+    const { error } = await supabase.from("late_requests").insert({ user_id: me.id, work_date: openShift.work_date, reason: reason.trim().slice(0, 500), status: "pending" });
+    setBusy(false);
+    if (error) { say(`Not sent: ${error.message}`, true); return; }
+    say(`Sent to ${leaderName} for approval`);
+    load();
+  }
   const monthEnd = addDays(addDays(monthStart, 32).slice(0, 8) + "01", -1);
   const myLeaveMonth = leaves.filter((l) => l.user_id === me.id && l.status === "approved");
   const leaveByKind = LEAVE_KINDS.map((k) => ({ ...k, n: myLeaveMonth.filter((l) => l.kind === k.id).reduce((s, l) => s + leaveDays(l, monthStart, monthEnd), 0) })).filter((k) => k.n);
@@ -369,6 +387,7 @@ export default function Timesheet({ me, supabase, people, visible, clients, jobs
   );
   const mineEl = <MyTimesheet breaks={breaks} breaksOn={breaksOn} onBreak={takeBreak} me={me} supabase={supabase} embedded={canSeeTeam} month={mm} setMonth={setMm} att={att} entries={entries} leaves={leaves} requests={requests} overrides={overrides}
     timers={timers} jobs={jobs} clients={clients} now={now} busy={busy} leaveMissing={leaveMissing} openShift={openShift} shiftFilled={shiftFilled} shiftHours={shiftHours} shiftNeed={shiftNeed}
+    lateCount={myLates.length} lateNo={lateNo} lateReq={lateReq} lateNeedsReason={lateNeedsReason} leaderName={leaderName} onSendLate={sendLate}
     day={day} setDay={setDay} onClock={clock} onLeaveEarly={leaveEarly} onExplain={askApproval} onSaved={load} say={say} dayEl={dayEl} />;
 
   if (!canSeeTeam) return mineEl;
@@ -522,14 +541,16 @@ const hmS = (m: number) => { const t = Math.max(0, Math.round(m)); return t < 60
 const leaveSpan = (l: LeaveReq) => { const a = Number(l.start_date.slice(8)), b = Number(l.end_date.slice(8)); const mon = new Date(`${l.end_date}T00:00:00`).toLocaleDateString("en-AU", { month: "short" });
   return l.start_date === l.end_date ? `${a} ${mon}` : l.start_date.slice(0, 7) === l.end_date.slice(0, 7) ? `${a}–${b} ${mon}` : `${fmtDate(l.start_date)} to ${fmtDate(l.end_date)}`; };
 
-function MyTimesheet({ breaks, breaksOn, onBreak, me, supabase, embedded, month, setMonth, att, entries, leaves, requests, overrides, timers, jobs, clients, now, busy, leaveMissing, openShift, shiftFilled, shiftHours, shiftNeed,
+function MyTimesheet({ breaks, breaksOn, onBreak, me, supabase, embedded, month, setMonth, att, entries, leaves, requests, overrides, timers, jobs, clients, now, busy, leaveMissing, openShift, shiftFilled, shiftHours, shiftNeed, lateCount, lateNo, lateReq, lateNeedsReason, leaderName, onSendLate,
   day, setDay, onClock, onLeaveEarly, onExplain, onSaved, say, dayEl }: {
   me: Profile; supabase: SB; embedded: boolean; month: string; setMonth: (m: string) => void; att: Attendance[]; entries: TimeEntry[]; leaves: LeaveReq[]; requests: LateRequest[];
   overrides: Override[]; timers: JobTimer[]; jobs: Job[]; clients: Client[]; now: number; busy: boolean; leaveMissing: boolean; openShift?: Attendance; shiftFilled: boolean; shiftHours: number; shiftNeed: number;
+  lateCount: number; lateNo: number; lateReq?: LateRequest; lateNeedsReason: boolean; leaderName: string; onSendLate: (reason: string) => void;
   day: string; setDay: (d: string) => void; onClock: (k: "clock_in" | "clock_out") => void; onLeaveEarly: (kind: "early" | "half_day", reason: string) => void; onExplain: (d: Day) => void; onSaved: () => void; say: (m: string, e?: boolean) => void; dayEl: React.ReactNode;
   breaks: AttBreak[]; breaksOn: boolean; onBreak: (k: "start_break" | "end_break") => void;
 }) {
   const [early, setEarly] = useState<{ kind: "early" | "half_day"; reason: string } | null>(null);
+  const [lateWhy, setLateWhy] = useState("");
   const today = todayISO();
   const o = officeOf(me);
   const time = (ts: string | null) => localTime(ts, o);
@@ -689,6 +710,13 @@ function MyTimesheet({ breaks, breaksOn, onBreak, me, supabase, embedded, month,
           {openShift && shiftNeed ? (shiftFilled
             ? <span className="pill ok" style={{ whiteSpace: "normal" }}>Timesheet {Number(shiftHours.toFixed(2))} h. You can log out.</span>
             : <span className="pill warn" style={{ whiteSpace: "normal" }}>Timesheet {Number(shiftHours.toFixed(2))} h of {shiftNeed} h. Add {hmS(Math.max(0, shiftNeed - shiftHours) * 60)} more for {fmtDate(openShift.work_date)} (below) before you log out, or leave early.</span>) : null}
+          {me.role !== "master" ? <div className="latecount"><b>Late this month: {Math.min(lateCount, LATE_ALLOWED)} of {LATE_ALLOWED} allowed{lateCount > LATE_ALLOWED ? ` · ${lateCount - LATE_ALLOWED} over` : ""}</b>
+            <span className="dots">{Array.from({ length: Math.max(LATE_ALLOWED, lateCount) }, (_, i) => <i key={i} className={i < lateCount ? (i < LATE_ALLOWED ? "used" : "over") : undefined}>{i + 1}</i>)}</span>
+            <span className="note">{lateReq && lateNo > LATE_ALLOWED ? (lateReq.status === "pending" ? `Late ${lateNo} · waiting for approval` : lateReq.status === "approved" ? `Late ${lateNo} · approved` : `Late ${lateNo} · not approved`) : "From the 5th late, each late day needs your manager's approval. Resets on the 1st of the month."}</span></div> : null}
+          {lateNeedsReason ? <div className="latealert"><b>⚠ This is your {lateNo}th late this month. You&apos;ve used your {LATE_ALLOWED} allowed late days.</b>
+            <span>Send a reason to your manager for approval. You can&apos;t log out for the day until it&apos;s sent.</span>
+            <input id="late-reason" type="text" maxLength={500} placeholder="Reason, e.g. Bus was late due to rain" value={lateWhy} onChange={(e) => setLateWhy(e.target.value)} />
+            <div><button type="button" className="primary" disabled={busy || !lateWhy.trim()} onClick={() => onSendLate(lateWhy)}>Send to {leaderName.split(" ")[0]} for approval</button></div></div> : null}
           {openShift && !shiftFilled && early ? <div className="earlyout">
             <div className="seg" role="radiogroup" aria-label="Why you are logging out now">
               <button type="button" role="radio" aria-checked={early.kind === "early"} className={early.kind === "early" ? "on" : undefined} onClick={() => setEarly({ ...early, kind: "early" })}>Early leaving</button>
@@ -703,7 +731,8 @@ function MyTimesheet({ breaks, breaksOn, onBreak, me, supabase, embedded, month,
             ? <button type="button" className="primary" disabled={busy} onClick={() => onBreak("end_break")}>End break</button>
             : <button type="button" disabled={busy} onClick={() => onBreak("start_break")}>☕ Start break</button>) : null}
           {openShift
-            ? (shiftFilled ? <button type="button" className="primary" disabled={busy} onClick={() => onClock("clock_out")}>Log out for the day</button>
+            ? (lateNeedsReason ? <button type="button" className="primary" disabled title="Send the reason for being late first">Log out for the day</button>
+              : shiftFilled ? <button type="button" className="primary" disabled={busy} onClick={() => onClock("clock_out")}>Log out for the day</button>
               : <><button type="button" className="primary" disabled title={`Fill in ${shiftNeed} hours in your timesheet first`}>Log out for the day</button>
                 {!early ? <button type="button" className="link" onClick={() => setEarly({ kind: "early", reason: "" })}>Leaving early or half day?</button> : null}</>)
             : <button type="button" className="primary" disabled={busy} onClick={() => onClock("clock_in")}>Log in</button>}

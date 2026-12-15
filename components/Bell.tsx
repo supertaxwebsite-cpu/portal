@@ -5,7 +5,7 @@ import { svcLabel } from "@/lib/domain";
 
 type SB = ReturnType<typeof createClient>;
 export interface Notice {
-  id: string; user_id: string; actor_id: string | null; kind: "job_assigned" | "internal_query" | "query_answered" | "review" | "meeting" | "review_approved" | "review_returned" | "sign_reminder" | "client_query_reminder" | "sign_handover" | "review_note" | "review_fixed" | "leave_request" | "leave_decided" | "leave_cancelled" | "client_email" | "late_start";
+  id: string; user_id: string; actor_id: string | null; kind: "job_assigned" | "internal_query" | "query_answered" | "review" | "meeting" | "review_approved" | "review_returned" | "sign_reminder" | "client_query_reminder" | "sign_handover" | "review_note" | "review_fixed" | "leave_request" | "leave_decided" | "leave_cancelled" | "client_email" | "late_start" | "late_request" | "late_decided";
   job_id: string | null; meeting_id: string | null; service: string; body: string; read_at: string | null; created_at: string;
 }
 
@@ -28,6 +28,8 @@ const WHAT: Record<Notice["kind"], string> = {
   client_email: "the client replied to your email. Open the job to read it",
 
   late_start: "logged in late again (3 or more late starts this month)",
+  late_request: "was late more than 4 times this month and asks for approval",
+  late_decided: "decided on your late arrival",
 };
 
 function ago(s: string) {
@@ -53,6 +55,15 @@ export default function Bell({ supabase, meId, personName, onOpen }: {
   const [open, setOpen] = useState(false);
   const [pos, setPos] = useState<{ top: number; left: number; width: number } | null>(null);
   const box = useRef<HTMLDivElement>(null);
+  const [err, setErr] = useState("");
+  // Approve or reject a late arrival straight from the bell (team leaders and master admins).
+  async function decideLate(n: Notice, status: "approved" | "rejected") {
+    const { error } = await supabase.from("late_requests").update({ status, decided_by: meId, decided_at: new Date().toISOString() }).eq("user_id", n.actor_id!).eq("work_date", n.service);
+    if (error) { setErr(`Not saved: ${error.message}`); return; }
+    setErr("");
+    await supabase.from("notifications").update({ read_at: new Date().toISOString() }).eq("id", n.id);
+    load();
+  }
   const load = useCallback(async () => {
     const { data, error } = await supabase.from("notifications").select("*").eq("user_id", meId).order("created_at", { ascending: false }).limit(50);
     if (!error) setItems((data as Notice[] | null) ?? []);
@@ -110,15 +121,19 @@ export default function Bell({ supabase, meId, personName, onOpen }: {
               {items.length ? <button className="link" onClick={() => { if (window.confirm("Clear all your notifications?")) clearAll(); }}>Clear</button> : null}
             </div>
           </div>
+          {err ? <div className="bellempty" style={{ color: "var(--danger)" }}>{err}</div> : null}
           {!items.length ? <div className="bellempty">Nothing yet. When someone assigns you a job, sends you a query or review, or invites you to a meeting, it shows here.</div> : (
             <ul className="belllist">{items.map((n) => (
               <li key={n.id} className={n.read_at ? "" : "unread"}>
                 <button onClick={() => { markRead([n.id]); setOpen(false); onOpen(n); }}>
                   {zoho(n) ? <span className="who"><b>Zoho Sign</b> the client signed. The job is now in Ready to lodge</span>
                     : <span className="who"><b>{n.actor_id ? personName(n.actor_id) || "Someone" : n.kind === "client_email" ? "Client email" : "Practice Desk"}</b> {fyi(n) ? "found and fixed a mistake on your job (nothing to do)" : WHAT[n.kind] ?? "sent you something"}</span>}
-                  <span className="what">{n.kind === "meeting" ? n.body : zoho(n) ? (n.body ?? "").replace(/^Signed in Zoho Sign:\s*/, "").replace(/\.\s*Ready to lodge$/, "") : [svcLabel(n.service), fyi(n) ? (n.body ?? "").replace(/^Already fixed · /, "") : n.body].filter(Boolean).join(" · ")}</span>
+                  <span className="what">{n.kind === "meeting" || n.kind === "late_request" || n.kind === "late_decided" ? n.body : zoho(n) ? (n.body ?? "").replace(/^Signed in Zoho Sign:\s*/, "").replace(/\.\s*Ready to lodge$/, "") : [svcLabel(n.service), fyi(n) ? (n.body ?? "").replace(/^Already fixed · /, "") : n.body].filter(Boolean).join(" · ")}</span>
                   <span className="when">{ago(n.created_at)}</span>
                 </button>
+                {n.kind === "late_request" && !n.read_at && n.actor_id && /^\d{4}-\d{2}-\d{2}$/.test(n.service) ? <div className="row bellact">
+                  <button type="button" className="primary" onClick={() => decideLate(n, "approved")}>Approve</button>
+                  <button type="button" onClick={() => decideLate(n, "rejected")}>Reject</button></div> : null}
               </li>))}</ul>)}
         </div>
       ) : null}

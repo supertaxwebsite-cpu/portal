@@ -1257,8 +1257,8 @@ export default function Workspace({ me, viewer, onViewAs }: {
       // Scroll to the part of the job the notification is about.
       const target = n.kind === "review_note" || n.kind === "review_fixed" ? "review-notes" : "jp-work";
       setTimeout(() => { const el = (target === "review-notes" ? document.querySelector(".task.rn:not(.cleared)") ?? document.querySelector(".task.rn") : null) ?? document.getElementById("jp-work"); el?.scrollIntoView({ behavior: "smooth", block: "start" }); }, 400);
-    } else if (n.kind === "leave_request" || n.kind === "leave_decided" || n.kind === "leave_cancelled") {
-      setTsTab(n.kind === "leave_request" ? "req" : "mine"); setNavTick((t) => t + 1); go("timesheet");
+    } else if (n.kind === "leave_request" || n.kind === "leave_decided" || n.kind === "leave_cancelled" || n.kind === "late_request" || n.kind === "late_decided") {
+      setTsTab(n.kind === "leave_request" || n.kind === "late_request" ? "req" : "mine"); setNavTick((t) => t + 1); go("timesheet");
     } else if (n.meeting_id) {
       let m = meetings.find((x) => x.id === n.meeting_id);
       if (!m) { const { data } = await supabase.from("meetings").select("*").eq("id", n.meeting_id).maybeSingle(); m = (data as Meeting | null) ?? undefined; }

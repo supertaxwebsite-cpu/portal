@@ -3589,3 +3589,48 @@ grant select, insert, update on public.early_logouts to authenticated;
 -- Add-only. Safe to run more than once. No client or job record is created.
 alter table public.timesheet_entries add column if not exists client_text text check (client_text is null or length(client_text) <= 200);
 alter table public.timesheet_entries add column if not exists job_text text check (job_text is null or length(job_text) <= 200);
+
+-- Practice Desk: 4 late arrivals a month are allowed; from the 5th, the person sends a reason
+-- and their team leader (or the master admins) approves or rejects it, with bell notifications.
+-- Add-only. Safe to run more than once.
+
+alter table public.notifications drop constraint if exists notifications_kind_check;
+alter table public.notifications add constraint notifications_kind_check check (kind in (
+  'job_assigned', 'internal_query', 'query_answered', 'review', 'meeting', 'review_approved', 'review_returned',
+  'sign_reminder', 'client_query_reminder', 'sign_handover', 'review_note', 'review_fixed',
+  'leave_request', 'leave_decided', 'leave_cancelled', 'client_email', 'late_start',
+  'late_request', 'late_decided'));
+
+-- Team leaders can decide their own team's late requests (master admins already can).
+drop policy if exists "leaders decide late requests" on public.late_requests;
+create policy "leaders decide late requests" on public.late_requests for update to authenticated
+  using (public.can_approve_leave(user_id)) with check (public.can_approve_leave(user_id));
+
+-- Notify the approvers when a request comes in, and the person when it is decided.
+-- The request is found again by the person (actor_id) and the day (service holds the date).
+create or replace function public.late_request_notify() returns trigger
+language plpgsql security definer set search_path = public as $$
+begin
+  if tg_op = 'INSERT' and new.status = 'pending' then
+    insert into public.notifications (user_id, actor_id, kind, service, body)
+    select x.id, new.user_id, 'late_request', new.work_date::text,
+           to_char(new.work_date, 'FMDD Mon') || case when new.reason <> '' then ' · Reason: ' || new.reason else '' end
+    from public.profiles me join public.profiles x on x.active and x.id <> new.user_id
+      and (x.id = me.reports_to or x.id = me.manager_id or (me.reports_to is null and me.manager_id is null and x.role = 'master'))
+    where me.id = new.user_id;
+  elsif tg_op = 'UPDATE' and old.status = 'pending' and new.status <> 'pending' then
+    insert into public.notifications (user_id, actor_id, kind, service, body)
+    values (new.user_id, coalesce(new.decided_by, auth.uid()), 'late_decided', new.work_date::text,
+            case when new.status = 'approved' then 'Approved: ' else 'Not approved: ' end || 'late arrival on ' || to_char(new.work_date, 'FMDD Mon'));
+    update public.notifications set read_at = coalesce(read_at, now())
+      where kind = 'late_request' and actor_id = new.user_id and service = new.work_date::text;
+  end if;
+  return new;
+end $$;
+revoke all on function public.late_request_notify() from public, anon, authenticated;
+drop trigger if exists late_request_notify on public.late_requests;
+create trigger late_request_notify after insert or update of status on public.late_requests
+  for each row execute function public.late_request_notify();
+
+-- The old "3 or more late starts" alert is replaced by the approval request above.
+drop trigger if exists attendance_late_alert on public.attendance;
