@@ -244,7 +244,8 @@ export default function Timesheet({ me, supabase, people, visible, clients, jobs
   const myLates = myMonth.filter((d) => d.first && (d.late || d.lateExcused)).sort((x, y) => x.date.localeCompare(y.date));
   const lateNo = openShift ? myLates.findIndex((d) => d.date === openShift.work_date) + 1 : 0;
   const lateReq = openShift ? requests.find((r) => r.user_id === me.id && r.work_date === openShift.work_date) : undefined;
-  const lateNeedsReason = me.role !== "master" && lateNo > LATE_ALLOWED && !lateReq;
+  // Late days are only counted and shown; no approval is needed.
+  const lateNeedsReason = false;
   const leaderName = me.reports_to ? name(me.reports_to) : "the master admins";
   async function sendLate(reason: string) {
     if (!openShift || !reason.trim()) { say("Write the reason first", true); return; }
@@ -710,13 +711,9 @@ function MyTimesheet({ breaks, breaksOn, onBreak, me, supabase, embedded, month,
           {openShift && shiftNeed ? (shiftFilled
             ? <span className="pill ok" style={{ whiteSpace: "normal" }}>Timesheet {Number(shiftHours.toFixed(2))} h. You can log out.</span>
             : <span className="pill warn" style={{ whiteSpace: "normal" }}>Timesheet {Number(shiftHours.toFixed(2))} h of {shiftNeed} h. Add {hmS(Math.max(0, shiftNeed - shiftHours) * 60)} more for {fmtDate(openShift.work_date)} (below) before you log out, or leave early.</span>) : null}
-          {me.role !== "master" ? <div className="latecount"><b>Late this month: {Math.min(lateCount, LATE_ALLOWED)} of {LATE_ALLOWED} allowed{lateCount > LATE_ALLOWED ? ` · ${lateCount - LATE_ALLOWED} over` : ""}</b>
-            <span className="dots">{Array.from({ length: Math.max(LATE_ALLOWED, lateCount) }, (_, i) => <i key={i} className={i < lateCount ? (i < LATE_ALLOWED ? "used" : "over") : undefined}>{i + 1}</i>)}</span>
-            <span className="note">{lateReq && lateNo > LATE_ALLOWED ? (lateReq.status === "pending" ? `Late ${lateNo} · waiting for approval` : lateReq.status === "approved" ? `Late ${lateNo} · approved` : `Late ${lateNo} · not approved`) : "From the 5th late, each late day needs your manager's approval. Resets on the 1st of the month."}</span></div> : null}
-          {lateNeedsReason ? <div className="latealert"><b>⚠ This is your {lateNo}th late this month. You&apos;ve used your {LATE_ALLOWED} allowed late days.</b>
-            <span>Send a reason to your manager for approval. You can&apos;t log out for the day until it&apos;s sent.</span>
-            <input id="late-reason" type="text" maxLength={500} placeholder="Reason, e.g. Bus was late due to rain" value={lateWhy} onChange={(e) => setLateWhy(e.target.value)} />
-            <div><button type="button" className="primary" disabled={busy || !lateWhy.trim()} onClick={() => onSendLate(lateWhy)}>Send to {leaderName.split(" ")[0]} for approval</button></div></div> : null}
+          {me.role !== "master" ? <div className="latecount"><b>Late this month: {lateCount}</b>
+            {lateCount ? <span className="dots">{Array.from({ length: lateCount }, (_, i) => <i key={i} className="used">{i + 1}</i>)}</span> : <span className="note">No late arrivals this month 🎉</span>}
+            <span className="note">Resets on the 1st of the month.</span></div> : null}
           {openShift && !shiftFilled && early ? <div className="earlyout">
             <div className="seg" role="radiogroup" aria-label="Why you are logging out now">
               <button type="button" role="radio" aria-checked={early.kind === "early"} className={early.kind === "early" ? "on" : undefined} onClick={() => setEarly({ ...early, kind: "early" })}>Early leaving</button>
@@ -818,7 +815,7 @@ function MyTimesheet({ breaks, breaksOn, onBreak, me, supabase, embedded, month,
                       {breaksOn ? (() => { const b = brkMin(d.date); return <td className={`mono${b > BREAK_ALLOWANCE_MIN ? " latetxt" : ""}`}>{b >= 1 ? hmS(b) : "—"}</td>; })() : null}
                       <td className="mono">{jh ? `${hmS(jh * 60)}${d.m ? ` (${Math.round((jh * 60 / d.m) * 100)}%)` : ""}` : "—"}</td>
                       <td><span className={`pill ${d.late ? "danger solid" : statusCls(d)}`}>{d.late ? `Late ${hmS(lateBy(d))}` : statusText(d)}{d.late && d.request === "pending" ? " · asked" : ""}</span>{d.late && d.open && d.date === today ? <span className="pill ok" style={{ marginLeft: 4 }}>Working</span> : null}</td>
-                      <td className="note">{d.late && !d.request ? <button type="button" onClick={() => onExplain(d)}>Explain</button>
+                      <td className="note">{false ? null
                         : d.open && d.date < today ? "Forgot to log out? Ask your manager to fix it."
                         : d.early ? `Left ${hmS(d.early)} early (suggested ${time(d.suggested)})`
                         : d.lateExcused ? `Suggested log out was ${time(d.suggested)}` : null}</td></tr>); })}</tbody></table>)}
