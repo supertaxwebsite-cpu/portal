@@ -26,9 +26,9 @@ interface Stats { firstIn: string | null; daysAt: number; week: number; notes: N
 type Kind = "all" | "overdue" | "iq" | "review" | "sign" | "notes";
 
 /** Staff home: today's log-in and suggested log-out, this month's numbers, and the task list, most urgent first. */
-export default function StaffHome({ supabase, meId, firstName, jobs: allJobs, closedThisMonth, closedLastMonth, running, busy, clientLine, personName, wasStarted,
+export default function StaffHome({ supabase, meId, firstName, jobs: allJobs, closedThisMonth, closedLastMonth, running, runningJob, busy, clientLine, personName, wasStarted,
   onOpen, onStart, onStop, onApprove, onSendBack, onSentForSign, onSigned, onClientSigned, onReplied, onAnswer, onPayroll, statusEl, askedBy, top, children, unassigned = [], onTake, byStatus }: {
-  supabase: SB; meId: string; firstName: string; jobs: Job[]; closedThisMonth: number; closedLastMonth: number; running: JobTimer | null; busy: boolean;
+  supabase: SB; meId: string; firstName: string; jobs: Job[]; closedThisMonth: number; closedLastMonth: number; running: JobTimer | null; runningJob?: Job; busy: boolean;
   clientLine: (j: Job) => [string, string]; personName: (id: string | null) => string; wasStarted: (j: Job) => boolean;
   onOpen: (j: Job) => void; onStart: (j: Job) => void; onStop: () => void; onApprove: (j: Job) => void; onSendBack: (j: Job) => void;
   onSentForSign: (j: Job) => void; onSigned: (j: Job) => void; onClientSigned?: (j: Job) => void; onReplied: (j: Job) => void; onAnswer: (j: Job) => void; onPayroll: () => void;
@@ -189,14 +189,6 @@ export default function StaffHome({ supabase, meId, firstName, jobs: allJobs, cl
           <button key={k} type="button" className={kind === k ? "on" : undefined} onClick={() => setKind(k)}>{l} <i className={hot && n && kind !== k ? "hot" : undefined}>{n}</i></button>); })}</div>
       </div>
 
-      {(() => { if (!running) return null; const rj = allJobs.find((j) => j.id === running.job_id) ?? jobs.find((j) => j.id === running.job_id); return (
-        <div className="runbanner"><span className="rundot" aria-hidden="true">●</span>
-          <div style={{ flex: 1, minWidth: 0 }}><span className="lbl">Running now</span>
-            <b>{rj ? `${clientLine(rj)[0]} · ${svcLabel(rj.service)} ${rj.period}` : "A job"}</b>
-            <span className="note">Started {new Date(running.started_at).toLocaleTimeString("en-AU", { hour: "numeric", minute: "2-digit" })}</span></div>
-          <span className="runclock mono">{elapsed(running.started_at, now)}</span>
-          {rj ? <button type="button" onClick={() => onOpen(rj)}>Open job</button> : null}
-          <button type="button" className="primary" disabled={busy} onClick={onStop}>Stop</button></div>); })()}
       <div className="stattiles six">
         {(() => { const l = s?.late ?? []; return (
           <div className="panel"><span className="lbl">Late coming</span><span className={`val${l.length > 2 ? " danger" : l.length ? " warn" : ""}`}>{s ? l.length : "…"} <small>day{l.length === 1 ? "" : "s"} this month</small></span>
@@ -216,6 +208,14 @@ export default function StaffHome({ supabase, meId, firstName, jobs: allJobs, cl
       </div>
       {showNotes && s?.yearNotes ? <MyReviewNotes supabase={supabase} notes={s.yearNotes} personName={personName} clientLine={clientLine} onOpen={(j) => { setShowNotes(false); onOpen(j); }} onClose={() => setShowNotes(false)} /> : null}
       <div style={{ marginTop: 16 }}>{byStatus}</div>
+      {(() => { if (!running) return null; const rj = runningJob ?? allJobs.find((j) => j.id === running.job_id); return (
+        <div className="runbanner"><span className="rundot" aria-hidden="true">●</span>
+          <div style={{ flex: 1, minWidth: 0 }}><span className="lbl">Running now</span>
+            <b>{rj ? `${clientLine(rj)[0]} · ${svcLabel(rj.service)} ${rj.period}` : "A job"}</b>
+            <span className="note">Started {new Date(running.started_at).toLocaleTimeString("en-AU", { hour: "numeric", minute: "2-digit" })}</span></div>
+          <span className="runclock mono">{elapsed(running.started_at, now)}</span>
+          {rj ? <button type="button" onClick={() => onOpen(rj)}>Open job</button> : null}
+          <button type="button" className="primary" disabled={busy} onClick={onStop}>Stop</button></div>); })()}
       {top}
       <div className="panel tasklist">
         <div className="ph"><h2>Task list{payList.length ? " · other jobs" : ""}</h2>
