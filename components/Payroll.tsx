@@ -69,7 +69,11 @@ export default function PayrollView({ jobs, clients, meId, canSignOff, clientNam
     ["done", "Finished", recentDone, false],
   ];
   const pf = PILLS.find((x) => x[0] === pill)![2];
-  const list = pay.filter(pf).sort((a, b) => Number(payStage(a) === 3) - Number(payStage(b) === 3) || byDue(a, b));
+  // Search: client, period, who prepares or signs off, or the stage.
+  const [q, setQ] = useState("");
+  const words = q.trim().toLowerCase().split(/\s+/).filter(Boolean);
+  const hit = (j: Job) => !words.length || words.every((w) => `${clientName(j.client_id)} ${j.period} ${personName(j.assignee_id)} ${personName(j.reviewer_id)} ${STAGE[payStage(j)]}`.toLowerCase().includes(w));
+  const list = pay.filter((j) => pf(j) && hit(j)).sort((a, b) => Number(payStage(a) === 3) - Number(payStage(b) === 3) || byDue(a, b));
   const freqOf = (id: string) => { const c = clients.find((x) => x.id === id); return c?.payroll_freq ? `${c.payroll_freq[0].toUpperCase()}${c.payroll_freq.slice(1)}` : "Pay run"; };
   const dayLabel = (d: string) => new Date(`${d}T00:00:00`).toLocaleDateString("en-AU", { weekday: "short", day: "numeric", month: "short" });
 
@@ -85,9 +89,10 @@ export default function PayrollView({ jobs, clients, meId, canSignOff, clientNam
       <div className="jobgrid">
         <div className="jobmain">
           <div className="quickpills">{PILLS.map(([k, l, f, hot]) => { const c = pay.filter(f).length; return (
-            <button key={k} type="button" className={pill === k ? "on" : undefined} onClick={() => setPill(k)}>{l} <i className={hot && c ? "hot" : undefined}>{c}</i></button>); })}</div>
+            <button key={k} type="button" className={pill === k ? "on" : undefined} onClick={() => setPill(k)}>{l} <i className={hot && c ? "hot" : undefined}>{c}</i></button>); })}
+            <input id="pay-search" type="search" className="tasksearch" placeholder="🔍 Search pay runs: client, preparer or stage" value={q} onChange={(e) => setQ(e.target.value)} /></div>
           <div className="panel" style={{ marginTop: 0 }}>
-            {!list.length ? <div className="empty"><strong>No pay runs here.</strong>Payroll jobs are created automatically on each client&apos;s pay day (set the pay frequency on the client), or add one with New payroll job.</div> : (() => {
+            {!list.length ? <div className="empty"><strong>{words.length ? `No pay run matches “${q.trim()}”.` : "No pay runs here."}</strong>Payroll jobs are created automatically on each client&apos;s pay day (set the pay frequency on the client), or add one with New payroll job.</div> : (() => {
               const groups: [string, string, Job[]][] = [
                 ["Overdue", "danger", list.filter((j) => payStage(j) < 3 && due(j) < 0)],
                 ["Today", "accent", list.filter((j) => payStage(j) < 3 && due(j) === 0)],

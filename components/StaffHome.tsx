@@ -49,6 +49,7 @@ export default function StaffHome({ supabase, meId, firstName, jobs: allJobs, cl
   const [kind, setKind] = useState<Kind>("all");
   const [all, setAll] = useState(false);
   const [q, setQ] = useState("");
+  const [pq, setPq] = useState("");
   const [now, setNow] = useState(() => Date.now());
   useEffect(() => { const t = setInterval(() => setNow(Date.now()), 30000); return () => clearInterval(t); }, []);
   useEffect(() => {
@@ -238,9 +239,10 @@ export default function StaffHome({ supabase, meId, firstName, jobs: allJobs, cl
               <td>{j ? <button type="button" className="primary" onClick={() => onOpen(j)}>Fix</button> : null}</td></tr>); })}</tbody></table></div>
       </div> : null}
       {payList.length ? <div className="panel paygroup" style={{ marginTop: 16 }}>
-        <div className="ph"><h2>My pay runs <span className="pill info">{payList.length}</span></h2><span className="note">Your pay runs: timesheets in, process, review, super paid, then STP lodged</span>
+        <div className="ph"><h2>My pay runs <span className="pill info">{payList.length}</span></h2><input id="mypay-search" type="search" className="tasksearch" placeholder="🔍 Search my pay runs: client, preparer or stage" value={pq} onChange={(e) => setPq(e.target.value)} />
           <button type="button" onClick={onPayroll}>Open Payroll page</button></div>
-        <PayCards rows={payList} clientName={(id) => clientLine({ client_id: id } as Job)[0]} personName={personName} onOpen={onOpen} actions={action} runningId={running?.job_id ?? null} />
+        {(() => { const pw = pq.trim().toLowerCase().split(/\s+/).filter(Boolean); const rows = payList.filter((j) => !pw.length || pw.every((w) => `${clientLine(j)[0]} ${j.period} ${personName(j.assignee_id)} ${personName(j.reviewer_id)} ${j.super_done_at ? "stp to lodge" : j.status === "to_lodge" ? "super to confirm" : "processing"}`.toLowerCase().includes(w)));
+          return rows.length ? <PayCards rows={rows} clientName={(id) => clientLine({ client_id: id } as Job)[0]} personName={personName} onOpen={onOpen} actions={action} runningId={running?.job_id ?? null} /> : <div className="empty"><strong>No pay run matches “{pq.trim()}”.</strong>Try a client name or the preparer.</div>; })()}
       </div> : null}
       <div className="grid2" style={{ marginTop: 16 }}>
         <div className="panel tasklist">
