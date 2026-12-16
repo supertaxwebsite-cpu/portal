@@ -1060,3 +1060,4 @@ tr.tsadd td{background:color-mix(in srgb,var(--accent) 5%,transparent);vertical-
 @keyframes runpulse{50%{opacity:.35}}
 .tasksearch{flex:1;max-width:380px;margin:0 12px;padding:6px 10px;border:1px solid var(--line);border-radius:8px;font:inherit;font-size:13px}
 tr.tsrunning td{background:var(--ok-soft)}.tchip.run{border-color:var(--ok);color:var(--ok)}
+.paysearch{padding:12px 14px;border-bottom:1px solid var(--line)}.paysearch input{width:100%;padding:8px 12px;border:1px solid var(--line);border-radius:8px;font:inherit;font-size:14px}

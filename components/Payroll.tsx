@@ -89,9 +89,9 @@ export default function PayrollView({ jobs, clients, meId, canSignOff, clientNam
       <div className="jobgrid">
         <div className="jobmain">
           <div className="quickpills">{PILLS.map(([k, l, f, hot]) => { const c = pay.filter(f).length; return (
-            <button key={k} type="button" className={pill === k ? "on" : undefined} onClick={() => setPill(k)}>{l} <i className={hot && c ? "hot" : undefined}>{c}</i></button>); })}
-            <input id="pay-search" type="search" className="tasksearch" placeholder="🔍 Search pay runs: client, preparer or stage" value={q} onChange={(e) => setQ(e.target.value)} /></div>
+            <button key={k} type="button" className={pill === k ? "on" : undefined} onClick={() => setPill(k)}>{l} <i className={hot && c ? "hot" : undefined}>{c}</i></button>); })}</div>
           <div className="panel" style={{ marginTop: 0 }}>
+            <div className="paysearch"><input id="pay-search" type="search" placeholder="🔍 Search pay runs: client, period, preparer or stage" value={q} onChange={(e) => setQ(e.target.value)} /></div>
             {!list.length ? <div className="empty"><strong>{words.length ? `No pay run matches “${q.trim()}”.` : "No pay runs here."}</strong>Payroll jobs are created automatically on each client&apos;s pay day (set the pay frequency on the client), or add one with New payroll job.</div> : (() => {
               const groups: [string, string, Job[]][] = [
                 ["Overdue", "danger", list.filter((j) => payStage(j) < 3 && due(j) < 0)],

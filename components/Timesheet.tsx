@@ -983,7 +983,30 @@ function timerParts(e: TimeEntry) {
   const label = first.slice(0, first.toLowerCase().indexOf("timer ")).replace(/[,\s]+$/, "");
   const extra = m[5].replace(/^[\s,.:;\u2013-]+/, "").trim();
   const comment = [extra, ...rest].join("\n").trim();
-  return { head: m[1], start: m[2], end: m[3] ?? (m[4] ? "midnight (auto stop)" : ""), label, comment };
+  // Timer times are written in Sydney time (older lines say IST). Show them in the viewer's own time zone.
+  const src = / IST/.test(m[1]) ? "Asia/Kolkata" : "Australia/Sydney";
+  const show = (t: string | undefined) => (t ? toViewerTime(t, src, e.created_at) : "");
+  return { head: m[1], start: show(m[2]), end: m[3] ? show(m[3]) : m[4] ? "midnight (auto stop)" : "", label, comment };
+}
+/** Minutes that a time zone is ahead of UTC at an instant. */
+function tzAhead(ms: number, tz: string) {
+  const p = new Intl.DateTimeFormat("en-CA", { timeZone: tz, year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit", hourCycle: "h23" }).formatToParts(new Date(ms));
+  const g = (t: string) => Number(p.find((x) => x.type === t)?.value ?? 0);
+  return (Date.UTC(g("year"), g("month") - 1, g("day"), g("hour"), g("minute")) - Math.floor(ms / 60000) * 60000) / 60000;
+}
+/** "1:43pm" in one time zone, on the day of the anchor (when the line was saved), as a clock time in the viewer's time zone. */
+function toViewerTime(t: string, tz: string, anchor?: string) {
+  const m = /^(\d{1,2}):(\d{2})([ap]m)$/i.exec(t.trim());
+  if (!m || !anchor) return t;
+  const a = Date.parse(anchor);
+  if (isNaN(a)) return t;
+  const day = new Date(a + tzAhead(a, tz) * 60000).toISOString().slice(0, 10);
+  const [y, mo, d] = day.split("-").map(Number);
+  const mins = (Number(m[1]) % 12) * 60 + Number(m[2]) + (m[3].toLowerCase() === "pm" ? 720 : 0);
+  let at = Date.UTC(y, mo - 1, d) + mins * 60000;
+  at -= tzAhead(at, tz) * 60000;
+  if (at > a + 5 * 60000) at -= 864e5; // started before midnight, saved after it
+  return new Date(at).toLocaleTimeString("en-AU", { hour: "numeric", minute: "2-digit" }).replace(/\s/g, "").toLowerCase();
 }
 /** One line per job for the day: every start/stop of the timer on a job goes on the same line. Hand-added lines stay as they are. */
 function dayLines(list: TimeEntry[]): TimeEntry[][] {
