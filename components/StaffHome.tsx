@@ -48,6 +48,7 @@ export default function StaffHome({ supabase, meId, firstName, jobs: allJobs, cl
   const [showNotes, setShowNotes] = useState(false);
   const [kind, setKind] = useState<Kind>("all");
   const [all, setAll] = useState(false);
+  const [q, setQ] = useState("");
   const [now, setNow] = useState(() => Date.now());
   useEffect(() => { const t = setInterval(() => setNow(Date.now()), 30000); return () => clearInterval(t); }, []);
   useEffect(() => {
@@ -115,7 +116,10 @@ export default function StaffHome({ supabase, meId, firstName, jobs: allJobs, cl
   // Coming up later: not started yet and due more than 7 days away. "All" still lists them (at the bottom, by due date); the box below is a heads-up.
   const isLater = (j: Job) => j.status === "not_started" && !!j.due_date && daysFrom(j.due_date) > 7 && running?.job_id !== j.id && !asked(j) && !noteJobs.has(j.id);
   const later = ordered.filter(isLater).sort((a, b) => (a.due_date ?? "").localeCompare(b.due_date ?? ""));
-  const list = ordered.filter((j) => f(j) && !isPay(j));
+  // Search the task list: client name, job type, period or status.
+  const words = q.trim().toLowerCase().split(/\s+/).filter(Boolean);
+  const hit = (j: Job) => { if (!words.length) return true; const t = `${clientLine(j).join(" ")} ${svcLabel(j.service)} ${j.period} ${statusOf(j).label}`.toLowerCase(); return words.every((w) => t.includes(w)); };
+  const list = ordered.filter((j) => f(j) && !isPay(j) && hit(j));
   const shown = all ? list : list.slice(0, 10);
   const payList = allJobs.filter(isPay).sort((a, b) => (a.id === running?.job_id ? -1 : b.id === running?.job_id ? 1 : 0)
     || Number(over(b)) - Number(over(a)) || (a.due_date ?? "9999").localeCompare(b.due_date ?? "9999"));
@@ -185,6 +189,14 @@ export default function StaffHome({ supabase, meId, firstName, jobs: allJobs, cl
           <button key={k} type="button" className={kind === k ? "on" : undefined} onClick={() => setKind(k)}>{l} <i className={hot && n && kind !== k ? "hot" : undefined}>{n}</i></button>); })}</div>
       </div>
 
+      {(() => { if (!running) return null; const rj = allJobs.find((j) => j.id === running.job_id) ?? jobs.find((j) => j.id === running.job_id); return (
+        <div className="runbanner"><span className="rundot" aria-hidden="true">●</span>
+          <div style={{ flex: 1, minWidth: 0 }}><span className="lbl">Running now</span>
+            <b>{rj ? `${clientLine(rj)[0]} · ${svcLabel(rj.service)} ${rj.period}` : "A job"}</b>
+            <span className="note">Started {new Date(running.started_at).toLocaleTimeString("en-AU", { hour: "numeric", minute: "2-digit" })}</span></div>
+          <span className="runclock mono">{elapsed(running.started_at, now)}</span>
+          {rj ? <button type="button" onClick={() => onOpen(rj)}>Open job</button> : null}
+          <button type="button" className="primary" disabled={busy} onClick={onStop}>Stop</button></div>); })()}
       <div className="stattiles six">
         {(() => { const l = s?.late ?? []; return (
           <div className="panel"><span className="lbl">Late coming</span><span className={`val${l.length > 2 ? " danger" : l.length ? " warn" : ""}`}>{s ? l.length : "…"} <small>day{l.length === 1 ? "" : "s"} this month</small></span>
@@ -206,8 +218,11 @@ export default function StaffHome({ supabase, meId, firstName, jobs: allJobs, cl
       <div style={{ marginTop: 16 }}>{byStatus}</div>
       {top}
       <div className="panel tasklist">
-        <div className="ph"><h2>Task list{payList.length ? " · other jobs" : ""}</h2><span className="note">Time left turns amber within 2 days and red once overdue</span></div>
-        {!list.length ? <div className="empty"><strong>{jobs.length ? (payList.length ? "No other jobs in this list." : "Nothing in this list.") : "No open jobs assigned to you."}</strong>{jobs.length ? "Pick another filter above." : "Jobs assigned to you show here, ready to start."}</div> : (
+        <div className="ph"><h2>Task list{payList.length ? " · other jobs" : ""}</h2>
+          <input id="task-search" type="search" className="tasksearch" placeholder="🔍 Search tasks: client, job, period or status" value={q} onChange={(e) => { setQ(e.target.value); if (e.target.value) setAll(true); }} />
+          <span className="note">Time left turns amber within 2 days and red once overdue</span></div>
+        {!list.length && words.length ? <div className="empty"><strong>No task matches “{q.trim()}”.</strong>Try a client name, a job type like BAS, or a period like FY26.</div>
+        : !list.length ? <div className="empty"><strong>{jobs.length ? (payList.length ? "No other jobs in this list." : "Nothing in this list.") : "No open jobs assigned to you."}</strong>{jobs.length ? "Pick another filter above." : "Jobs assigned to you show here, ready to start."}</div> : (
           table(shown))}
         <div className="count">Showing {shown.length} of {list.length}{list.length > shown.length ? <> · <button type="button" className="link" onClick={() => setAll(true)}>show all</button></> : null} · click a task to open its job page</div>
       </div>

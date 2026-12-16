@@ -187,6 +187,7 @@ export default function Timesheet({ me, supabase, people, visible, clients, jobs
   const openShift = att.filter((a) => a.user_id === me.id && !a.clock_out).sort((a, b) => b.clock_in.localeCompare(a.clock_in))[0];
   const myDayAtt = att.filter((a) => a.user_id === me.id && a.work_date === day);
   const myDay = entries.filter((e) => e.user_id === me.id && e.work_date === day);
+  const myRun = timers.find((t) => t.user_id === me.id && !t.ended_at);
   const myHours = myDay.reduce((s, e) => s + e.hours, 0);
   // Clock out is allowed only once the shift's day has at least one timesheet line.
   // Previous days are locked (except the master admin, and the day of a shift still clocked in).
@@ -372,6 +373,10 @@ export default function Timesheet({ me, supabase, people, visible, clients, jobs
       <div className="tablebox solo" style={{ margin: 12 }}>
         <table id="my-entries"><thead><tr><th>Client</th><th>Job</th><th style={{ textAlign: "right" }}>Hours</th><th style={{ minWidth: 280 }}>Timer times and comment</th><th></th></tr></thead>
           <tbody>
+            {myRun && day === todayISO() ? (() => { const rj = jobs.find((j) => j.id === myRun.job_id); const m = Math.max(0, (now - Date.parse(myRun.started_at)) / 60000); return (
+              <tr className="tsrunning"><td>{rj ? clientName(rj.client_id) || "—" : "A job"}</td><td>{rj ? `${svcLabel(rj.service)} · ${rj.period}` : "—"}</td>
+                <td className="mono" style={{ textAlign: "right" }}>{Number((m / 60).toFixed(2))} h</td>
+                <td><span className="tchip run">▶ {time(myRun.started_at)}–now<i>{hm(m)}</i></span><div className="note tcomment">Running now: added to the timesheet when you press Stop</div></td><td /></tr>); })() : null}
             {dayLines(myDay).map((g) => g.length === 1 && !timerParts(g[0])
               ? <EntryRow key={g[0].id} e={g[0]} locked={!dayOpen} userId={me.id} clients={clients} jobs={jobs} supabase={supabase} say={say} onSaved={load} />
               : <TimerLine key={g[0].id} list={g} locked={!dayOpen} clients={clients} jobs={jobs} supabase={supabase} say={say} onSaved={load} />)}
