@@ -133,7 +133,10 @@ export default function JobPage({ job, client, meId, team, canAnswerAll, canDele
   const reviewing = job.status === "review" && (job.reviewer_id === meId || canAnswerAll) && !readOnly;
   // What you can do on the current task. Status moves on its own: nobody changes it by hand.
   const mineRow = (i: number) => (i === 0 ? job.assignee_id === meId : i === 1 ? job.reviewer_id === meId : i === 2 ? signer === meId : false);
-  const timerBtn = (label: string) => on ? <><span className="timer mono" title="Time on this run, hours:minutes">● {clock}</span><button type="button" disabled={busy} onClick={onStop}>Stop</button></>
+  // Set while a task's buttons are drawn, so a running timer always gets a Stop button somewhere on the current task.
+  let timerDrawn = false;
+  const timerBtn = (label: string) => { timerDrawn = true; return timerBtnInner(label); };
+  const timerBtnInner = (label: string) => on ? <><span className="timer mono" title="Time on this run, hours:minutes">● {clock}</span><button type="button" disabled={busy} onClick={onStop}>Stop</button></>
     : <button type="button" className="primary" disabled={busy} onClick={() => onStart(job)}>{label}</button>;
   const actions = (i: number) => {
     const me = mineRow(i);
@@ -209,7 +212,8 @@ export default function JobPage({ job, client, meId, team, canAnswerAll, canDele
         <div className="tks">{i === stage && on ? <span className="runtxt">● Running · </span> : null}{lodgeReady ? <b>The client has signed. Lodge it, tick the checklist, then press Lodged.</b> : r.s}</div></div>
       {stageHrs[i] ? <span className="tasktime mono" title="Time logged on this task">{hm(stageHrs[i])}</span> : null}
       <div className="row jsact">
-        {i === stage && open && !readOnly ? actions(i) : null}
+        {i === stage && open && !readOnly ? (() => { timerDrawn = false; const a = actions(i);
+          return <>{on && !timerDrawn ? timerBtnInner("Start") : null}{a}</>; })() : null}
         {r.who ? <span className="av" title={personName(r.who)}>{initials(personName(r.who))}</span> : <span className="av">—</span>}
       </div></div>; };
 
