@@ -368,7 +368,7 @@ export default function Timesheet({ me, supabase, people, visible, clients, jobs
     <div className="panel">
       <div className="ph"><h2>Jobs and time · {fmtDate(day)}</h2><label className="row note">Date <input type="date" id="ts-day" value={day} max={todayISO()} onChange={(e) => { const v = e.target.value; if (!v) return; if (v > todayISO()) { say("Time can't be added for a future day.", true); setDay(todayISO()); } else setDay(v); }} /></label></div>
       <p className="note" style={{ padding: "4px 14px 0", margin: 0 }}>
-        {dayLeave ? <><span className="pill info">On {leaveLabel(dayLeave.kind).toLowerCase()}{dayLeave.part !== "full" ? ` (${dayLeave.part === "am" ? "morning" : "afternoon"})` : ""}</span> · </> : null}{myDayAtt.length ? <>Logged in {myDayAtt.map((a) => `${time(a.clock_in)}–${a.clock_out ? time(a.clock_out) : "now"}`).join(", ")} · {hm(myDayAtt.reduce((s, a) => s + mins(a, now), 0))}</> : "No log-in this day."} · Timesheet <strong>{hrs(myHours)}</strong>
+        {dayLeave ? <><span className="pill info">On {leaveLabel(dayLeave.kind).toLowerCase()}{dayLeave.part !== "full" ? ` (${dayLeave.part === "am" ? "morning" : "afternoon"})` : ""}</span> · </> : null}{myDayAtt.length ? <>Logged in {myDayAtt.map((a) => `${time(a.clock_in, officeOf(me))}–${a.clock_out ? time(a.clock_out, officeOf(me)) : "now"}`).join(", ")} · {hm(myDayAtt.reduce((s, a) => s + mins(a, now), 0))}</> : "No log-in this day."} · Timesheet <strong>{hrs(myHours)}</strong>
       </p>
       <div className="tablebox solo" style={{ margin: 12 }}>
         <table id="my-entries"><thead><tr><th>Client</th><th>Job</th><th style={{ textAlign: "right" }}>Hours</th><th style={{ minWidth: 280 }}>Timer times and comment</th><th></th></tr></thead>
@@ -376,7 +376,7 @@ export default function Timesheet({ me, supabase, people, visible, clients, jobs
             {myRun && day === todayISO() ? (() => { const rj = jobs.find((j) => j.id === myRun.job_id); const m = Math.max(0, (now - Date.parse(myRun.started_at)) / 60000); return (
               <tr className="tsrunning"><td>{rj ? clientName(rj.client_id) || "—" : "A job"}</td><td>{rj ? `${svcLabel(rj.service)} · ${rj.period}` : "—"}</td>
                 <td className="mono" style={{ textAlign: "right" }}>{Number((m / 60).toFixed(2))} h</td>
-                <td><span className="tchip run">▶ {time(myRun.started_at)}–now<i>{hm(m)}</i></span><div className="note tcomment">Running now: added to the timesheet when you press Stop</div></td><td /></tr>); })() : null}
+                <td><span className="tchip run">▶ {time(myRun.started_at, officeOf(me))}–now<i>{hm(m)}</i></span><div className="note tcomment">Running now: added to the timesheet when you press Stop</div></td><td /></tr>); })() : null}
             {dayLines(myDay).map((g) => g.length === 1 && !timerParts(g[0])
               ? <EntryRow key={g[0].id} e={g[0]} locked={!dayOpen} userId={me.id} clients={clients} jobs={jobs} supabase={supabase} say={say} onSaved={load} />
               : <TimerLine key={g[0].id} list={g} locked={!dayOpen} clients={clients} jobs={jobs} supabase={supabase} say={say} onSaved={load} />)}
