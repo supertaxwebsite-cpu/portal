@@ -124,12 +124,11 @@ export default function ResultEmail({ job, clientName, meId, canDo, supabase, sa
     if (!form.to.trim() || !form.subject.trim() || !form.body.trim()) { say("Fill in To, Subject and the message first.", true); return; }
     if (res.kind !== "nil" && !res.amount.trim()) { say("Type the amount first.", true); return; }
     if (res.kind === "payable" && !res.due) { say("Add the due date first.", true); return; }
-    if (!picked.length && !newFiles.length) { say("Attach the ATO file first.", true); return; }
     setBusy(true);
     const ids = [...picked];
     for (const f of newFiles) { const id = await upload(f); if (id === false) { setBusy(false); return; } ids.push(id); }
     const r = await fetch(`/api/jobs/${job.id}/email`, { method: "POST", headers: { "content-type": "application/json" },
-      body: JSON.stringify({ to: form.to, subject: form.subject, body: form.body, fileIds: ids, result: true, resultNote: resultSummary(res) }) });
+      body: JSON.stringify({ to: form.to, subject: form.subject, body: ids.length ? form.body : form.body.replace(/^Please find attached[^\n]*\n*/m, ""), fileIds: ids, result: true, resultNote: resultSummary(res) }) });
     const d = await r.json().catch(() => ({}));
     setBusy(false);
     if (!r.ok) { say(d.error ?? "The email wasn't sent. Try again.", true); return; }
@@ -185,7 +184,7 @@ export default function ResultEmail({ job, clientName, meId, canDo, supabase, sa
           <label className="f">Subject<input id="rm-subject" type="text" value={form.subject} onChange={(e) => { setSubjectEdited(true); setForm({ ...form, subject: e.target.value }); }} /></label>
           <label className="f">Message<textarea id="rm-body" rows={12} value={form.body} onChange={(e) => { setBodyEdited(true); setForm({ ...form, body: e.target.value }); }} /></label>
           {bodyEdited || subjectEdited ? <span className="note">You edited the {bodyEdited && subjectEdited ? "subject and message" : bodyEdited ? "message" : "subject"}, so it no longer follows the Result fields. <button type="button" className="link" onClick={() => { setBodyEdited(false); setSubjectEdited(false); }}>Rebuild from the template</button></span> : null}
-          <div className="f"><span>Attach the ATO file</span>
+          <div className="f"><span>Attach the ATO file <span className="note">(optional: with no file, the "Please find attached" line is left out)</span></span>
             <div className="rmfiles">
               <label className="chipbtn">📎 Upload file<input id="rm-file" type="file" multiple hidden onChange={(e) => { setNewFiles([...newFiles, ...Array.from(e.target.files ?? [])].slice(0, 10)); e.target.value = ""; }} /></label>
               {newFiles.map((f, i) => <span key={`n${i}`} className="chip on">{f.name} <button type="button" className="link" aria-label={`Remove ${f.name}`} onClick={() => setNewFiles(newFiles.filter((_, k) => k !== i))}>×</button></span>)}
@@ -197,7 +196,7 @@ export default function ResultEmail({ job, clientName, meId, canDo, supabase, sa
           <div className="row" style={{ justifyContent: "flex-end" }}>
             {isMaster ? <button type="button" className="link" style={{ marginRight: "auto" }} onClick={() => setEditTpl({ ...tpl })}>✎ Edit standard template</button> : null}
             <button type="button" disabled={busy} title="No email needed for this job: close the step" onClick={skip}>Skip (no email needed)</button>
-            <button type="button" className="primary" disabled={busy || !form.to.trim() || (!picked.length && !newFiles.length)} title={!picked.length && !newFiles.length ? "Attach the ATO file first" : undefined} onClick={send}>{busy ? "Sending…" : "Send to client"}</button></div>
+            <button type="button" className="primary" disabled={busy || !form.to.trim()} title={!picked.length && !newFiles.length ? "Sends without an attachment" : undefined} onClick={send}>{busy ? "Sending…" : "Send to client"}</button></div>
         </>}
     </div></li>;
 }
