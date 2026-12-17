@@ -21,8 +21,8 @@ const initials = (n: string) => n.split(/\s+/).filter(Boolean).slice(0, 2).map((
 export const hm = (h: number) => { const m = Math.round(h * 60); return m < 60 ? `${m}m` : `${Math.floor(m / 60)}h${m % 60 ? ` ${m % 60}m` : ""}`; };
 
 export default function JobPage({ job, client, meId, team, canAnswerAll, canDelete, readOnly, supabase, personName, say, statusEl, hours, running, busy,
-  onStart, onStop, wasStarted, onBack, onEdit, onEditClient, onOpenClient, onNewClient, flag, related = 0, onApprove, onSendBack, onHandSign, onTakeSign, onRaised, onAnswered, onComplete, onSentForSign, onSigned, onReplied, onClientChanges, onClientSigned, onPayStep, onAudit, onPassed, onDone, canMarkSigned = false }: {
-  flag?: { q: number; rn: number; f: number }; related?: number; onApprove?: (j: Job) => void; onSendBack?: (j: Job) => void; onHandSign?: (j: Job) => void; onTakeSign?: (j: Job) => Promise<unknown>;
+  onStart, onStop, wasStarted, onBack, onEdit, onEditClient, onOpenClient, onNewClient, flag, related = 0, onApprove, onSendBack, onHandSign, onHandReview, onTakeSign, onRaised, onAnswered, onComplete, onSentForSign, onSigned, onReplied, onClientChanges, onClientSigned, onPayStep, onAudit, onPassed, onDone, canMarkSigned = false }: {
+  flag?: { q: number; rn: number; f: number }; related?: number; onApprove?: (j: Job) => void; onSendBack?: (j: Job) => void; onHandSign?: (j: Job) => void; onHandReview?: (j: Job) => void; onTakeSign?: (j: Job) => Promise<unknown>;
   onRaised?: (j: Job, kind: "internal" | "client") => void; onAnswered?: (j: Job, stillOpen: number) => void; onPassed?: () => void;
   /** Task flow: finish preparation (to review), sent to the client for signing, client signed, client replied to a query. */
   /** One-step jobs (ATO payment, ATO communication, Other): close the job, with an optional note of what was done. */
@@ -322,7 +322,8 @@ export default function JobPage({ job, client, meId, team, canAnswerAll, canDele
                   {stage >= 1 ? <div className="taskbody">{L.review.el}</div> : null}
                   {reviewing ? <div className="taskbody"><p className="note" style={{ margin: "0 0 8px" }}>Found a mistake? Add a review note with a screenshot or file. It goes back to {personName(job.assignee_id) || "the preparer"} to fix, and you clear it. When everything is cleared, approve it.</p>
                     <ReviewNoteForm job={job} meId={meId} supabase={supabase} personName={personName} say={say} />
-                    <div className="row">{onSendBack ? <button type="button" disabled={busy} onClick={() => onSendBack(job)}>↩ Send back to {personName(job.assignee_id).split(" ")[0] || "the preparer"}</button> : null}
+                    <div className="row">{onHandReview ? <button type="button" disabled={busy} title="Pass this review to another team member" onClick={() => onHandReview(job)}>🤝 Hand review to…</button> : null}
+                      {onSendBack ? <button type="button" disabled={busy} onClick={() => onSendBack(job)}>↩ Send back to {personName(job.assignee_id).split(" ")[0] || "the preparer"}</button> : null}
                       {onApprove ? <button type="button" className="primary" disabled={busy || !approveReady} title={approveReady ? undefined : `Mark every Review checklist item first${noSign && !pay ? ", and the Complete checklist" : ""}`} onClick={() => onApprove(job)}>{pay ? "Approve pay run" : job.needs_signature === false ? "Approve and complete" : audit ? "Approve → Send to auditor" : "Approve → Client signature"}</button> : null}</div>
                     {!approveReady ? <p className="note" style={{ margin: "6px 0 0" }}>{!L.review.done ? "Tick every Review checklist item to approve." : "This job has nothing to sign, so approving finishes it: tick the Complete checklist below first."}</p>
                       : pay ? <p className="note" style={{ margin: "6px 0 0" }}>Approving opens the next two steps: Super paid, then STP lodged.</p> : null}</div> : null}</li>

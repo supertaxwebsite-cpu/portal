@@ -83,6 +83,7 @@ type Modal =
   | { kind: "meeting"; meeting?: Meeting; date?: string; draft?: MeetingDraft }
   | { kind: "query"; job: Job; mode: "send" | "answer" }
   | { kind: "handsign"; job: Job }
+  | { kind: "handreview"; job: Job }
   | { kind: "submit"; job: Job }
   | { kind: "temp"; name: string; email: string; password: string }
   | { kind: "confirm"; title: string; text: string; yes: string; run: () => Promise<boolean | void> }
@@ -1278,7 +1279,7 @@ export default function Workspace({ me, viewer, onViewAs }: {
           running={running} busy={timerBusy} onStart={startJob} onStop={stopJob} wasStarted={wasStarted} onBack={() => { setJobPageId(null); window.scrollTo(0, 0); }}
           onEdit={(tab) => setModal({ kind: "job", job: jp, tab })} onOpenClient={openClient} onNewClient={() => (canCreateClient ? setModal({ kind: "client" }) : say("You don't have access to create clients. Ask your manager.", true))}
           flag={flags.get(jp.id)} related={links.filter((l) => l.client_id === jp.client_id || l.related_id === jp.client_id).length}
-          onApprove={approveReview} onSendBack={sendBackReview} onHandSign={(j) => setModal({ kind: "handsign", job: j })} onTakeSign={(j) => save(() => supabase.rpc("hand_signing", { p_job: j.id, p_to: me.id, p_note: "" }), "You're doing the signing. Press Start, then Sent for signing.")} onRaised={queryRaised} onAnswered={queryAnswered} onPassed={() => setQTick((n) => n + 1)}
+          onApprove={approveReview} onSendBack={sendBackReview} onHandSign={(j) => setModal({ kind: "handsign", job: j })} onHandReview={(j) => setModal({ kind: "handreview", job: j })} onTakeSign={(j) => save(() => supabase.rpc("hand_signing", { p_job: j.id, p_to: me.id, p_note: "" }), "You're doing the signing. Press Start, then Sent for signing.")} onRaised={queryRaised} onAnswered={queryAnswered} onPassed={() => setQTick((n) => n + 1)}
           onComplete={(j) => setModal({ kind: "submit", job: j })} onDone={markDone} onAudit={auditStep} onSentForSign={markSentForSign} onSigned={markSigned} onClientChanges={clientChanges} onClientSigned={markClientSigned} onPayStep={payrollStep} onReplied={(j) => myStatus(j, "in_progress")} />;
       })() : null}
       {view === "payroll" ? <PayrollView key={navTick} jobs={jobs} clients={clients} meId={me.id} canSignOff={canManage} clientName={clientName} personName={personName} running={running} busy={timerBusy}
@@ -1327,6 +1328,8 @@ export default function Workspace({ me, viewer, onViewAs }: {
         run={(to, note) => sendForReview(modal.job, to, note)} /> : null}
       {modal?.kind === "handsign" ? <HandSignModal job={modal.job} me={me} team={team} clientName={clientName} personName={personName} onClose={close}
         run={async (to, note) => { if (await save(() => supabase.rpc("hand_signing", { p_job: modal.job.id, p_to: to, p_note: note }), `Handed to ${personName(to)}. It's in their My jobs now`)) close(); }} /> : null}
+      {modal?.kind === "handreview" ? <HandSignModal review job={modal.job} me={me} team={team} clientName={clientName} personName={personName} onClose={close}
+        run={async (to, note) => { if (await save(() => supabase.rpc("hand_review", { p_job: modal.job.id, p_to: to, p_note: note }), `Review handed to ${personName(to)}. It's in their To review now`)) close(); }} /> : null}
       {modal?.kind === "query" ? <QueryModal job={modal.job} mode={modal.mode} me={me} team={team} clientName={clientName} personName={personName}
         run={async (to, note) => {
           const ok = await timerCall(() => modal.mode === "send"
@@ -1946,24 +1949,24 @@ function SubmitModal({ job, me, team, suggested, clientName, run, onClose }: {
   );
 }
 
-function HandSignModal({ job, me, team, clientName, personName, run, onClose }: {
-  job: Job; me: Profile; team: Person[]; clientName: (id: string) => string; personName: (id: string | null) => string;
+function HandSignModal({ job, me, team, clientName, personName, run, onClose, review = false }: {
+  review?: boolean; job: Job; me: Profile; team: Person[]; clientName: (id: string) => string; personName: (id: string | null) => string;
   run: (to: string, note: string) => Promise<void>; onClose: () => void;
 }) {
-  const owner = job.sign_owner ?? job.reviewer_id ?? job.assignee_id;
+  const owner = review ? job.reviewer_id : job.sign_owner ?? job.reviewer_id ?? job.assignee_id;
   const [to, setTo] = useState("");
   const [note, setNote] = useState("");
   const [busy, setBusy] = useState(false);
   const sent = job.status === "sent_for_sign";
   return (
     <Overlay onClose={onClose}><form className="modal" onSubmit={async (e) => { e.preventDefault(); setBusy(true); await run(to, note); setBusy(false); }}>
-      <header><h2>{sent ? "Hand over the signing follow-up" : "Hand over for signing"}</h2><button type="button" onClick={onClose}>Close</button></header>
+      <header><h2>{review ? "Hand the review to someone else" : sent ? "Hand over the signing follow-up" : "Hand over for signing"}</h2><button type="button" onClick={onClose}>Close</button></header>
       <div className="body">
         <p className="full muted" style={{ margin: 0 }}>{clientName(job.client_id)} · {svcLabel(job.service)} · {job.period}{owner ? ` · now with ${owner === me.id ? "you" : personName(owner)}` : ""}</p>
         <label className="f full">Give it to<select id="hs-to" required value={to} onChange={(e) => setTo(e.target.value)}>
           <option value="">Choose a team member…</option>{team.filter((p) => p.id !== owner).map((p) => <option key={p.id} value={p.id}>{p.id === me.id ? `${p.full_name} (me)` : p.full_name}</option>)}</select></label>
-        <label className="f full">Note (optional)<textarea id="hs-note" placeholder={sent ? "e.g. Sent by email on Monday, please call the client" : "e.g. Prepare the engagement letter and send it by DocuSign"} value={note} onChange={(e) => setNote(e.target.value)} /></label>
-        <div className="full hint">{sent
+        <label className="f full">Note (optional)<textarea id="hs-note" placeholder={review ? "e.g. I'm on leave tomorrow, please review and approve" : sent ? "e.g. Sent by email on Monday, please call the client" : "e.g. Prepare the engagement letter and send it by DocuSign"} value={note} onChange={(e) => setNote(e.target.value)} /></label>
+        <div className="full hint">{review ? "The job stays in Review and moves to their To review list. They review it, then approve or send it back." : sent
           ? "The job stays Sent for sign. It moves to their My jobs, they get the 2-day reminders to chase the client, and they mark it signed."
           : "The job stays Ready for signing and moves to their My jobs. They can time the work and click Sent to client for signing."} They get a bell notification.</div>
       </div>
