@@ -3712,3 +3712,36 @@ begin
 end $$;
 revoke all on function public.hand_review(uuid, uuid, text) from public, anon;
 grant execute on function public.hand_review(uuid, uuid, text) to authenticated;
+
+-- Practice Desk: fix Swap reviewer for staff reviewers.
+-- The jobs guard blocked staff from changing the reviewer, so the swap failed for them.
+-- Add-only. Safe to run more than once.
+create or replace function public.hand_review(p_job uuid, p_to uuid, p_note text default '') returns void
+language plpgsql security definer set search_path = public as $$
+declare j public.jobs; me uuid := auth.uid(); who text;
+begin
+  if not public.is_active_member() then raise exception 'Not signed in' using errcode = '42501'; end if;
+  select * into j from public.jobs where id = p_job for update;
+  if not found then raise exception 'That job no longer exists'; end if;
+  if j.status <> 'review' then raise exception 'Only jobs in Review can be handed to another reviewer'; end if;
+  if coalesce(public.my_role()::text, '') not in ('master', 'manager') and j.reviewer_id is distinct from me then
+    raise exception 'Only the reviewer, a team leader or a master admin can hand the review over' using errcode = '42501';
+  end if;
+  if not exists (select 1 from public.profiles where id = p_to and active) then raise exception 'Pick an active team member'; end if;
+  select full_name into who from public.profiles where id = me;
+  perform set_config('supertax.job_handover', 'on', true);
+  update public.jobs set reviewer_id = p_to,
+    notes = case when coalesce(trim(p_note), '') = '' then notes
+                 else trim(both e'\n' from coalesce(notes, '') || e'\n' || 'Review handed over by ' || coalesce(who, 'a team member') || ': ' || trim(p_note)) end
+  where id = p_job;
+  insert into public.job_activity (job_id, actor_id, kind, body)
+  values (p_job, me, 'comment', 'Review handed to ' || coalesce((select full_name from public.profiles where id = p_to), 'a team member')
+          || case when coalesce(trim(p_note), '') = '' then '' else ': ' || trim(p_note) end);
+  if p_to is distinct from me then
+    insert into public.notifications (user_id, actor_id, kind, job_id, service, body)
+    select p_to, me, 'review', j.id, j.service, coalesce(c.name, '') || ' · ' || j.period
+    from public.clients c where c.id = j.client_id;
+  end if;
+end $$;
+revoke all on function public.hand_review(uuid, uuid, text) from public, anon;
+grant execute on function public.hand_review(uuid, uuid, text) to authenticated;
