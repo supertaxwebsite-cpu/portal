@@ -191,6 +191,24 @@ export function clientUpcoming(c: { services: string[]; bas_freq: string; payrol
       }
     }
   }
+  // IAS / PAYG instalment: after each quarter (or month on a Monthly cycle), like BAS.
+  if (c.services.includes("ias")) {
+    if (c.bas_freq === "monthly") {
+      for (let k = 0; k < 5; k++) {
+        const mm = ((m - 1 + k) % 12) + 1, yy = y + Math.floor((m - 1 + k) / 12);
+        const p: PeriodInput = { freq: "monthly", fy: 0, q: 0, month: `${yy}-${pad(mm)}`, text: "" };
+        add({ key: `ias-${yy}-${mm}`, service: "ias", period: periodLabel("ias", p), appears: after(yy, mm), due: suggestDue("ias", p) });
+      }
+    } else {
+      let fy = m >= 7 ? y + 1 : y, q = m >= 7 && m <= 9 ? 1 : m >= 10 ? 2 : m <= 3 ? 3 : 4;
+      for (let k = 0; k < 3; k++) {
+        const endMonth = [9, 12, 3, 6][q - 1], endYear = q <= 2 ? fy - 1 : fy;
+        const p: PeriodInput = { freq: "quarterly", fy, q, month: "", text: "" };
+        add({ key: `ias-q${q}-${fy}`, service: "ias", period: periodLabel("ias", p), appears: after(endYear, endMonth), due: suggestDue("ias", p) });
+        q++; if (q > 4) { q = 1; fy++; }
+      }
+    }
+  }
   if (c.services.includes("payroll") && c.payroll_freq && c.payroll_anchor) {
     const a = dn(c.payroll_anchor);
     for (let n = dn(today) + 1; n <= horizon && out.filter((u) => u.service === "payroll").length < 8; n++) {

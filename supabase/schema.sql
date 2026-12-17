@@ -3639,3 +3639,45 @@ drop trigger if exists attendance_late_alert on public.attendance;
 drop trigger if exists attendance_late_alert on public.attendance;
 create trigger attendance_late_alert after insert on public.attendance
   for each row execute function public.notify_late_start();
+
+-- Practice Desk: IAS / PAYG instalment jobs are created automatically, like BAS.
+-- Clients with "IAS / PAYG instalment" ticked get a job after each quarter (or month, if their BAS / IAS cycle is Monthly).
+-- Add-only. Safe to run more than once.
+create or replace function public.generate_ias_jobs() returns integer
+language plpgsql security definer set search_path = public as $$
+declare
+  today date := (now() at time zone 'Australia/Sydney')::date;
+  q_end date := (date_trunc('quarter', today) - interval '1 day')::date;
+  m_end date := (date_trunc('month', today) - interval '1 day')::date;
+  m int := extract(month from q_end)::int;
+  fy int := case when m >= 7 then extract(year from q_end)::int + 1 else extract(year from q_end)::int end;
+  q int := case when m between 7 and 9 then 1 when m between 10 and 12 then 2 when m between 1 and 3 then 3 else 4 end;
+  q_due date := case q when 1 then make_date(fy - 1, 11, 25) when 2 then make_date(fy, 2, 28) when 3 then make_date(fy, 5, 26) else make_date(fy, 8, 25) end;
+  n1 int; n2 int;
+begin
+  insert into public.jobs (client_id, service, period, due_date, assignee_id)
+  select c.id, 'ias', 'Q' || q || ' FY' || right(fy::text, 2), q_due, coalesce(c.bas_assignee, c.manager_id)
+  from public.clients c
+  where 'ias' = any (c.services) and c.bas_freq <> 'monthly'
+    and today - q_end <= 31
+  on conflict (client_id, service, period) do nothing;
+  get diagnostics n1 = row_count;
+
+  insert into public.jobs (client_id, service, period, due_date, assignee_id)
+  select c.id, 'ias', to_char(m_end, 'Mon YYYY'), (m_end + interval '21 days')::date, coalesce(c.bas_assignee, c.manager_id)
+  from public.clients c
+  where 'ias' = any (c.services) and c.bas_freq = 'monthly'
+    and today - m_end <= 31
+  on conflict (client_id, service, period) do nothing;
+  get diagnostics n2 = row_count;
+  return n1 + n2;
+end $$;
+revoke all on function public.generate_ias_jobs() from public, anon;
+
+-- The daily run (and when a client is saved or the portal opens) now does IAS too.
+create or replace function public.generate_recurring_jobs() returns integer
+language plpgsql security definer set search_path = public as $$
+begin
+  return public.generate_payroll_jobs(0) + public.generate_bas_jobs() + public.generate_ias_jobs();
+end $$;
+revoke all on function public.generate_recurring_jobs() from public, anon;
