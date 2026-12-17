@@ -722,7 +722,7 @@ export default function Workspace({ me, viewer, onViewAs }: {
       const closedIn = (m: string) => jobs.filter((j) => j.assignee_id === me.id && !isOpen(j.status) && (j.lodged_on ?? "").startsWith(m)).length;
       return (<>{teamPill}
         <StaffHome supabase={supabase} meId={me.id} firstName={me.full_name.split(" ")[0]} jobs={openJobs.filter(myJobFilter)} closedThisMonth={closedIn(ym(0))} closedLastMonth={closedIn(ym(-1))}
-          running={running} runningJob={running ? jobs.find((x) => x.id === running.job_id) : undefined} busy={timerBusy} personName={personName} wasStarted={wasStarted}
+          running={running} runningJob={running ? jobs.find((x) => x.id === running.job_id) : undefined} onHandReview={(j) => setModal({ kind: "handreview", job: j })} busy={timerBusy} personName={personName} wasStarted={wasStarted}
           clientLine={(j) => { const c = clientById.get(j.client_id); return [clientName(j.client_id), `${practiceOf(c)}${c?.entity ? ` · ${c.entity}` : ""}`]; }}
           onOpen={(j) => openJob(j)} onStart={startJob} onStop={stopJob} onApprove={approveReview} onSendBack={sendBackReview} onSentForSign={markSentForSign}
           onSigned={markSigned} onClientSigned={markClientSigned} onReplied={(j) => myStatus(j, "in_progress")} onAnswer={(j) => setModal({ kind: "query", job: j, mode: "answer" })} onPayroll={() => go("payroll")}

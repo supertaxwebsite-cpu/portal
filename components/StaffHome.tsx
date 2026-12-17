@@ -26,9 +26,9 @@ interface Stats { firstIn: string | null; daysAt: number; week: number; notes: N
 type Kind = "all" | "overdue" | "iq" | "review" | "sign" | "notes";
 
 /** Staff home: today's log-in and suggested log-out, this month's numbers, and the task list, most urgent first. */
-export default function StaffHome({ supabase, meId, firstName, jobs: allJobs, closedThisMonth, closedLastMonth, running, runningJob, busy, clientLine, personName, wasStarted,
+export default function StaffHome({ supabase, meId, firstName, jobs: allJobs, closedThisMonth, closedLastMonth, running, runningJob, busy, onHandReview, clientLine, personName, wasStarted,
   onOpen, onStart, onStop, onApprove, onSendBack, onSentForSign, onSigned, onClientSigned, onReplied, onAnswer, onPayroll, statusEl, askedBy, top, children, unassigned = [], onTake, byStatus }: {
-  supabase: SB; meId: string; firstName: string; jobs: Job[]; closedThisMonth: number; closedLastMonth: number; running: JobTimer | null; runningJob?: Job; busy: boolean;
+  supabase: SB; meId: string; firstName: string; jobs: Job[]; closedThisMonth: number; closedLastMonth: number; running: JobTimer | null; runningJob?: Job; busy: boolean; onHandReview?: (j: Job) => void;
   clientLine: (j: Job) => [string, string]; personName: (id: string | null) => string; wasStarted: (j: Job) => boolean;
   onOpen: (j: Job) => void; onStart: (j: Job) => void; onStop: () => void; onApprove: (j: Job) => void; onSendBack: (j: Job) => void;
   onSentForSign: (j: Job) => void; onSigned: (j: Job) => void; onClientSigned?: (j: Job) => void; onReplied: (j: Job) => void; onAnswer: (j: Job) => void; onPayroll: () => void;
@@ -153,7 +153,7 @@ export default function StaffHome({ supabase, meId, firstName, jobs: allJobs, cl
     : <button type="button" className="primary" disabled={busy} onClick={() => onStart(j)}>{label}</button>;
   const action = (j: Job) => {
     if (asked(j) && j.assignee_id !== meId && !isReview(j)) return <button type="button" className="primary" onClick={() => onOpen(j)}>Answer</button>;
-    if (isReview(j)) return <>{timer(j, "Start review")}{j.service === "payroll" ? <button type="button" onClick={onPayroll}>Sign off in Payroll</button> : <>
+    if (isReview(j)) return <>{timer(j, "Start review")}{onHandReview ? <button type="button" disabled={busy} title="Give this review to another team member" onClick={() => onHandReview(j)}>⇄ Swap</button> : null}{j.service === "payroll" ? <button type="button" onClick={onPayroll}>Sign off in Payroll</button> : <>
       <button type="button" disabled={busy} onClick={() => onSendBack(j)}>Send back</button>
       <button type="button" className="primary" disabled={busy} onClick={() => onApprove(j)}>{j.needs_signature === false ? "Approve & complete" : "Approve"}</button></>}</>;
     if (isPay(j) && j.status === "to_lodge") return <>{timer(j)}<button type="button" className="primary" onClick={() => onOpen(j)}>{j.super_done_at ? "Lodge STP" : "Confirm super"}</button></>;

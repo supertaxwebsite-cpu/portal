@@ -212,6 +212,7 @@ export default function JobPage({ job, client, meId, team, canAnswerAll, canDele
         <div className="tks">{i === stage && on ? <span className="runtxt">● Running · </span> : null}{lodgeReady ? <b>The client has signed. Lodge it, tick the checklist, then press Lodged.</b> : r.s}</div></div>
       {stageHrs[i] ? <span className="tasktime mono" title="Time logged on this task">{hm(stageHrs[i])}</span> : null}
       <div className="row jsact">
+        {i === 1 && job.status === "review" && !readOnly && onHandReview && (job.reviewer_id === meId || canAnswerAll) ? <button type="button" className="swapbtn" disabled={busy} title="Give this review to another team member" onClick={(e) => { e.stopPropagation(); onHandReview(job); }}>⇄ Swap reviewer</button> : null}
         {i === stage && open && !readOnly ? (() => { timerDrawn = false; const a = actions(i);
           return <>{on && !timerDrawn ? timerBtnInner("Start") : null}{a}</>; })() : null}
         {r.who ? <span className="av" title={personName(r.who)}>{initials(personName(r.who))}</span> : <span className="av">—</span>}
@@ -322,8 +323,7 @@ export default function JobPage({ job, client, meId, team, canAnswerAll, canDele
                   {stage >= 1 ? <div className="taskbody">{L.review.el}</div> : null}
                   {reviewing ? <div className="taskbody"><p className="note" style={{ margin: "0 0 8px" }}>Found a mistake? Add a review note with a screenshot or file. It goes back to {personName(job.assignee_id) || "the preparer"} to fix, and you clear it. When everything is cleared, approve it.</p>
                     <ReviewNoteForm job={job} meId={meId} supabase={supabase} personName={personName} say={say} />
-                    <div className="row">{onHandReview ? <button type="button" disabled={busy} title="Pass this review to another team member" onClick={() => onHandReview(job)}>🤝 Hand review to…</button> : null}
-                      {onSendBack ? <button type="button" disabled={busy} onClick={() => onSendBack(job)}>↩ Send back to {personName(job.assignee_id).split(" ")[0] || "the preparer"}</button> : null}
+                    <div className="row">{onSendBack ? <button type="button" disabled={busy} onClick={() => onSendBack(job)}>↩ Send back to {personName(job.assignee_id).split(" ")[0] || "the preparer"}</button> : null}
                       {onApprove ? <button type="button" className="primary" disabled={busy || !approveReady} title={approveReady ? undefined : `Mark every Review checklist item first${noSign && !pay ? ", and the Complete checklist" : ""}`} onClick={() => onApprove(job)}>{pay ? "Approve pay run" : job.needs_signature === false ? "Approve and complete" : audit ? "Approve → Send to auditor" : "Approve → Client signature"}</button> : null}</div>
                     {!approveReady ? <p className="note" style={{ margin: "6px 0 0" }}>{!L.review.done ? "Tick every Review checklist item to approve." : "This job has nothing to sign, so approving finishes it: tick the Complete checklist below first."}</p>
                       : pay ? <p className="note" style={{ margin: "6px 0 0" }}>Approving opens the next two steps: Super paid, then STP lodged.</p> : null}</div> : null}</li>
