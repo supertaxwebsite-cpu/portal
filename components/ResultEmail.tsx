@@ -20,10 +20,12 @@ export const DEFAULT_RESULT_TEMPLATE = {
   body: "Hi {first_name},\n\nWe're pleased to let you know that your {job} has been lodged with the ATO.\n\n{result}\n\nPlease find attached the ATO copy for your records.\n\nIf you have any questions, please don't hesitate to contact us.\n\nKind regards,",
 };
 const fill = (s: string, v: Record<string, string>) => s.replace(/\{(\w+)\}/g, (m, k: string) => (k in v ? v[k] : m));
-type Res = { kind: "payable" | "refund" | "nil"; amount: string; due: string };
+type Res = { kind: "payable" | "refund" | "nil" | "ack"; amount: string; due: string };
 const money = (a: string) => { const n = Number(a.replace(/[$,\s]/g, "")); return a.trim() && Number.isFinite(n) ? `$${n.toLocaleString("en-AU", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}` : a.trim(); };
 const dmy = (d: string) => (d ? fmtDate(d) : "");
 /** The lines about the result that go where {result} is in the template. */
+/** Acknowledgement only: tells the client it has been lodged. No closing lines, the email signature follows. */
+const ackBody = (v: Record<string, string>) => `Hi ${v.first_name || "there"},\n\nWe're pleased to let you know that your ${v.job} has been lodged with the ATO.`;
 export function resultLines(r: Res) {
   if (r.kind === "nil") return "There is nothing to pay and no refund for this period.";
   if (r.kind === "refund") return `Refund amount: ${money(r.amount) || "$"}\n\nThe ATO will pay the refund into your nominated bank account.`;
@@ -36,9 +38,9 @@ function compose(body: string, v: Record<string, string>) {
   return fill(parts.join("\n\n"), v);
 }
 /** The short result for the subject line. */
-const shortLine = (r: Res) => r.kind === "nil" ? "nil, nothing to pay" : r.kind === "refund" ? `refund${r.amount.trim() ? ` of ${money(r.amount)}` : ""}` : `${r.amount.trim() ? `${money(r.amount)} ` : ""}payable${r.due ? ` by ${dmy(r.due)}` : ""}`;
+const shortLine = (r: Res) => r.kind === "ack" ? "acknowledgement" : r.kind === "nil" ? "nil, nothing to pay" : r.kind === "refund" ? `refund${r.amount.trim() ? ` of ${money(r.amount)}` : ""}` : `${r.amount.trim() ? `${money(r.amount)} ` : ""}payable${r.due ? ` by ${dmy(r.due)}` : ""}`;
 const subj = (t: string, v: Record<string, string>) => fill(t.includes("{result_short}") ? t : `${t} - {result_short}`, v);
-export const resultSummary = (r: Res) => r.kind === "nil" ? "Nil" : r.kind === "refund" ? `Refund ${money(r.amount)}` : `${money(r.amount)} payable${r.due ? ` by ${dmy(r.due)}` : ""}`;
+export const resultSummary = (r: Res) => r.kind === "ack" ? "Acknowledgement" : r.kind === "nil" ? "Nil" : r.kind === "refund" ? `Refund ${money(r.amount)}` : `${money(r.amount)} payable${r.due ? ` by ${dmy(r.due)}` : ""}`;
 
 /** The last task after Lodge: email the client the standard "lodged" message with the ATO file attached. Supertax clients only. */
 export default function ResultEmail({ job, clientName, meId, canDo, supabase, say, head }: {
@@ -76,7 +78,7 @@ export default function ResultEmail({ job, clientName, meId, canDo, supabase, sa
   useEffect(() => {
     if (!form.ready) return;
     const v = { ...vars, result: resultLines(res), result_short: shortLine(res) };
-    setForm((f) => ({ ...f, ...(bodyEdited ? {} : { body: compose(tpl.body, v) }), ...(subjectEdited ? {} : { subject: subj(tpl.subject, v) }) }));
+    setForm((f) => ({ ...f, ...(bodyEdited ? {} : { body: res.kind === "ack" ? ackBody(v) : compose(tpl.body, v) }), ...(subjectEdited ? {} : { subject: res.kind === "ack" ? fill("{client} - {job} lodged", v) : subj(tpl.subject, v) }) }));
   }, [res, tpl, vars, bodyEdited, subjectEdited, form.ready]);
 
   const load = useCallback(async () => {
@@ -122,7 +124,7 @@ export default function ResultEmail({ job, clientName, meId, canDo, supabase, sa
 
   async function send() {
     if (!form.to.trim() || !form.subject.trim() || !form.body.trim()) { say("Fill in To, Subject and the message first.", true); return; }
-    if (res.kind !== "nil" && !res.amount.trim()) { say("Type the amount first.", true); return; }
+    if (res.kind !== "nil" && res.kind !== "ack" && !res.amount.trim()) { say("Type the amount first.", true); return; }
     if (res.kind === "payable" && !res.due) { say("Add the due date first.", true); return; }
     setBusy(true);
     const ids = [...picked];
@@ -175,8 +177,8 @@ export default function ResultEmail({ job, clientName, meId, canDo, supabase, sa
         </> : <>
           <div className="rmgrid">
             <label className="f">Result<select id="rm-kind" value={res.kind} onChange={(e) => setRes({ ...res, kind: e.target.value as Res["kind"] })}>
-              <option value="payable">Payable to the ATO</option><option value="refund">Refund from the ATO</option><option value="nil">Nil (nothing to pay or refund)</option></select></label>
-            {res.kind !== "nil" ? <label className="f">Amount<input id="rm-amount" type="text" inputMode="decimal" placeholder="$0.00" value={res.amount} onChange={(e) => setRes({ ...res, amount: e.target.value })} onBlur={() => setRes({ ...res, amount: money(res.amount) })} /></label> : <span />}
+              <option value="payable">Payable to the ATO</option><option value="refund">Refund from the ATO</option><option value="nil">Nil (nothing to pay or refund)</option><option value="ack">Acknowledgement only (lodged, no amount)</option></select></label>
+            {res.kind !== "nil" && res.kind !== "ack" ? <label className="f">Amount<input id="rm-amount" type="text" inputMode="decimal" placeholder="$0.00" value={res.amount} onChange={(e) => setRes({ ...res, amount: e.target.value })} onBlur={() => setRes({ ...res, amount: money(res.amount) })} /></label> : <span />}
             {res.kind === "payable" ? <label className="f">Due date<input id="rm-due" type="date" value={res.due} onChange={(e) => setRes({ ...res, due: e.target.value })} /></label> : null}
           </div>
           <label className="f">To<input id="rm-to" type="text" value={form.to} placeholder="client@example.com" onChange={(e) => setForm({ ...form, to: e.target.value })} /></label>
