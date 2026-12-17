@@ -1695,7 +1695,7 @@ function ClientModal({ client, entities: allowedEnt, practices = [...PRACTICES],
     // Default people for automatic jobs: only sent when set or changed, so saving works before that database update.
     const who: Record<string, string | null> = {};
     if (payroll_assignee || client?.payroll_assignee) who.payroll_assignee = hasPayroll ? payroll_assignee || null : null;
-    if (bas_assignee || client?.bas_assignee) who.bas_assignee = v.services.includes("bas") ? bas_assignee || null : null;
+    if (bas_assignee || client?.bas_assignee) who.bas_assignee = v.services.includes("bas") || v.services.includes("ias") ? bas_assignee || null : null;
     // Payroll fields are sent only when relevant, so saving works even before the payroll database update.
     const payroll = hasPayroll || client?.payroll_freq ? { payroll_freq: hasPayroll ? payroll_freq : "", payroll_anchor: hasPayroll && payroll_freq ? payroll_anchor || null : null } : {};
     // Practice is sent when it isn't the default (or already stored), so saving works before that database update.
@@ -1735,7 +1735,7 @@ function ClientModal({ client, entities: allowedEnt, practices = [...PRACTICES],
         <div className="f full">Services you provide<div className="checks">{SERVICES.map((s) => (
           <label key={s.id}><input type="checkbox" checked={v.services.includes(s.id)} onChange={(e) => setV({ ...v, services: e.target.checked ? [...v.services, s.id] : v.services.filter((x) => x !== s.id) })} /> {s.label}</label>))}</div></div>
         <label className="f">BAS / IAS cycle<select id="c-basfreq" value={v.bas_freq} onChange={set("bas_freq")}><option value="quarterly">Quarterly</option><option value="monthly">Monthly</option><option value="annual">Annually</option></select></label>
-        {v.services.includes("bas") ? <label className="f">BAS jobs go to<select id="c-basto" value={v.bas_assignee} onChange={set("bas_assignee")}><option value="">The client&apos;s manager</option>{team.map((p) => <option key={p.id} value={p.id}>{p.full_name}</option>)}</select></label> : null}
+        {v.services.includes("bas") || v.services.includes("ias") ? <label className="f">{v.services.includes("bas") && v.services.includes("ias") ? "BAS / IAS jobs go to" : v.services.includes("ias") ? "IAS jobs go to" : "BAS jobs go to"}<select id="c-basto" value={v.bas_assignee} onChange={set("bas_assignee")}><option value="">The client&apos;s manager</option>{team.map((p) => <option key={p.id} value={p.id}>{p.full_name}</option>)}</select></label> : null}
         {hasPayroll ? <>
           <label className="f">Pay frequency<select id="c-payfreq" value={v.payroll_freq} onChange={set("payroll_freq")}><option value="">Not set (no automatic jobs)</option><option value="weekly">Weekly</option><option value="fortnightly">Fortnightly</option><option value="monthly">Monthly</option></select></label>
           <label className="f">Payroll jobs go to<select id="c-payto" value={v.payroll_assignee} onChange={set("payroll_assignee")}><option value="">The client&apos;s manager</option>{team.map((p) => <option key={p.id} value={p.id}>{p.full_name}</option>)}</select></label>
