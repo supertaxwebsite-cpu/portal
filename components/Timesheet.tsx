@@ -16,7 +16,7 @@ const time = (ts: string | null, o: Office = OFFICES.India) => localTime(ts, o);
 const mins = (a: Attendance, now: number, o: Office = OFFICES.India) => { const dayEnd = dayEndMs(a.work_date, o);
   return Math.max(0, (Math.min(a.clock_out ? Date.parse(a.clock_out) : now, isNaN(dayEnd) ? Infinity : dayEnd) - Date.parse(a.clock_in)) / 60000); };
 const hm = (m: number) => { const t = Math.round(m); return `${Math.floor(t / 60)}h ${String(t % 60).padStart(2, "0")}m`; };
-const hrs = (n: number) => `${Number(n.toFixed(2))} h`;
+const hrs = (n: number) => hmS(n * 60);
 // Office rules come from each person's work location (lib/office.ts): India office Monday to Saturday,
 // 7:30 am to 4:30 pm; Australia office Monday to Friday, 9:00 am to 5:30 pm; both with a 45 min break.
 // Log in after the late time = Late; a past working day with no timesheet = Absent;
@@ -371,11 +371,11 @@ export default function Timesheet({ me, supabase, people, visible, clients, jobs
         {dayLeave ? <><span className="pill info">On {leaveLabel(dayLeave.kind).toLowerCase()}{dayLeave.part !== "full" ? ` (${dayLeave.part === "am" ? "morning" : "afternoon"})` : ""}</span> · </> : null}{myDayAtt.length ? <>Logged in {myDayAtt.map((a) => `${time(a.clock_in, officeOf(me))}–${a.clock_out ? time(a.clock_out, officeOf(me)) : "now"}`).join(", ")} · {hm(myDayAtt.reduce((s, a) => s + mins(a, now), 0))}</> : "No log-in this day."} · Timesheet <strong>{hrs(myHours)}</strong>
       </p>
       <div className="tablebox solo" style={{ margin: 12 }}>
-        <table id="my-entries"><thead><tr><th>Client</th><th>Job</th><th style={{ textAlign: "right" }}>Hours</th><th style={{ minWidth: 280 }}>Timer times and comment</th><th></th></tr></thead>
+        <table id="my-entries"><thead><tr><th>Client</th><th>Job</th><th style={{ textAlign: "right" }}>Time</th><th style={{ minWidth: 280 }}>Timer times and comment</th><th></th></tr></thead>
           <tbody>
             {myRun && day === todayISO() ? (() => { const rj = jobs.find((j) => j.id === myRun.job_id); const m = Math.max(0, (now - Date.parse(myRun.started_at)) / 60000); return (
               <tr className="tsrunning"><td>{rj ? clientName(rj.client_id) || "—" : "A job"}</td><td>{rj ? `${svcLabel(rj.service)} · ${rj.period}` : "—"}</td>
-                <td className="mono" style={{ textAlign: "right" }}>{Number((m / 60).toFixed(2))} h</td>
+                <td className="mono" style={{ textAlign: "right" }}>{hmS(m)}</td>
                 <td><span className="tchip run">▶ {time(myRun.started_at, officeOf(me))}–now<i>{hm(m)}</i></span><div className="note tcomment">Running now: added to the timesheet when you press Stop</div></td><td /></tr>); })() : null}
             {dayLines(myDay).map((g) => g.length === 1 && !timerParts(g[0])
               ? <EntryRow key={g[0].id} e={g[0]} locked={!dayOpen} userId={me.id} clients={clients} jobs={jobs} supabase={supabase} say={say} onSaved={load} />
@@ -428,7 +428,7 @@ export default function Timesheet({ me, supabase, people, visible, clients, jobs
           </div>
           {teamEntries.length ? (
             <div className="tablebox solo" style={{ marginTop: 16 }}>
-              <table><thead><tr><th>Date</th><th>Person</th><th>Client</th><th>Job</th><th style={{ textAlign: "right" }}>Hours</th><th>What they did</th></tr></thead>
+              <table><thead><tr><th>Date</th><th>Person</th><th>Client</th><th>Job</th><th style={{ textAlign: "right" }}>Time</th><th>What they did</th></tr></thead>
                 <tbody>{teamEntries.map((e) => (
                   <tr key={e.id}><td>{fmtDate(e.work_date)}</td><td>{name(e.user_id)}</td><td>{clientName(e.client_id)}</td><td>{jobLabel(e.job_id)}</td>
                     <td className="mono" style={{ textAlign: "right" }}>{hrs(e.hours)}</td><td style={{ whiteSpace: "pre-wrap" }}>{e.description}</td></tr>))}</tbody></table>
@@ -480,13 +480,13 @@ export default function Timesheet({ me, supabase, people, visible, clients, jobs
               <span className={bm > BREAK_ALLOWANCE_MIN ? "pill danger" : "pill"}>Total {hm(bm)} of {BREAK_ALLOWANCE_MIN}m{bm > BREAK_ALLOWANCE_MIN ? ` · ${hm(bm - BREAK_ALLOWANCE_MIN)} over` : ""}</span></div> : null}
             {run ? <div className="tdrun">▶ Timer running now on <b>{clientName(runJob?.client_id ?? null) || "a job"}</b>{runJob ? ` · ${svcLabel(runJob.service)} ${runJob.period}` : ""} since {time(run.started_at)}</div> : null}
             {!lines.length ? <div className="note" style={{ padding: "10px 16px 14px" }}>No timesheet lines for this day.</div> : (
-              <div style={{ overflowX: "auto" }}><table className="tdtable"><thead><tr><th>Client</th><th>Job</th><th style={{ textAlign: "right" }}>Hours</th><th>Timer times and comment</th></tr></thead>
+              <div style={{ overflowX: "auto" }}><table className="tdtable"><thead><tr><th>Client</th><th>Job</th><th style={{ textAlign: "right" }}>Time</th><th>Timer times and comment</th></tr></thead>
                 <tbody>{lines.map((g) => {
                   const ps = g.map((e) => ({ e, t: timerParts(e) }));
                   const comment = ps.map(({ e, t }) => (t ? t.comment : e.description)).filter(Boolean).join("\n");
                   return <tr key={g[0].id}><td>{clientName(g[0].client_id) || g[0].client_text || "General / admin"}</td><td>{jobLabel(g[0].job_id) || g[0].job_text || "—"}</td>
                     <td className="mono" style={{ textAlign: "right" }}>{hrs(g.reduce((x, e) => x + Number(e.hours), 0))}</td>
-                    <td>{ps.some((x) => x.t) ? <div className="tsess">{ps.map(({ e, t }) => t ? <span key={e.id} className="tchip">🔒 {t.start}{t.end ? `–${t.end}` : ""}{t.label ? ` · ${t.label}` : ""}<i>{Number(Number(e.hours).toFixed(2))}h</i></span> : null)}</div> : <span className="pill">Added by hand</span>}
+                    <td>{ps.some((x) => x.t) ? <div className="tsess">{ps.map(({ e, t }) => t ? <span key={e.id} className="tchip">🔒 {t.start}{t.end ? `–${t.end}` : ""}{t.label ? ` · ${t.label}` : ""}<i>{hmS(Number(e.hours) * 60)}</i></span> : null)}</div> : <span className="pill">Added by hand</span>}
                       {comment ? <div className="tcomment">{comment}</div> : <div className="note tcomment">No comment</div>}</td></tr>;
                 })}</tbody>
                 <tfoot><tr className="tstotal"><td colSpan={2}>Total</td><td className="mono" style={{ textAlign: "right" }}>{hrs(h)}</td><td className="note">{hm(h * 60)} across {lines.length} line{lines.length === 1 ? "" : "s"}</td></tr></tfoot></table></div>)}
@@ -714,8 +714,8 @@ function MyTimesheet({ breaks, breaksOn, onBreak, me, supabase, embedded, month,
           <div className="tbbar"><b style={{ width: `${Math.min(100, (Math.min(tJobMin, tMin) / DAY_IN) * 100)}%` }} /><i style={{ width: `${Math.min(100, (Math.max(0, tMin - tJobMin) / DAY_IN) * 100)}%` }} /></div>
           <span className="note">{onBrk ? <>☕ <strong>On a break</strong> since {time(onBrk.started_at)} · {hmS((now - Date.parse(onBrk.started_at)) / 60000)}. Press End break when you&apos;re back.</> : myTimer ? <>▶ Running now: <strong>{runJob ? clients.find((c) => c.id === runJob.client_id)?.name ?? "a job" : "a job"}</strong>{runJob ? ` · ${svcLabel(runJob.service)} ${runJob.period}` : ""} · {hmS(runMin)}</> : openShift ? "No job timer running. Start a job from My tasks so your time goes on the right job." : ""}</span>
           {openShift && shiftNeed ? (shiftFilled
-            ? <span className="pill ok" style={{ whiteSpace: "normal" }}>Timesheet {Number(shiftHours.toFixed(2))} h. You can log out.</span>
-            : <span className="pill warn" style={{ whiteSpace: "normal" }}>Timesheet {Number(shiftHours.toFixed(2))} h of {shiftNeed} h. Add {hmS(Math.max(0, shiftNeed - shiftHours) * 60)} more for {fmtDate(openShift.work_date)} (below) before you log out, or leave early.</span>) : null}
+            ? <span className="pill ok" style={{ whiteSpace: "normal" }}>Timesheet {hmS(shiftHours * 60)}. You can log out.</span>
+            : <span className="pill warn" style={{ whiteSpace: "normal" }}>Timesheet {hmS(shiftHours * 60)} of {shiftNeed} h. Add {hmS(Math.max(0, shiftNeed - shiftHours) * 60)} more for {fmtDate(openShift.work_date)} (below) before you log out, or leave early.</span>) : null}
           {me.role !== "master" ? <div className="latecount"><b>Late this month: {lateCount}</b>
             {lateCount ? <span className="dots">{Array.from({ length: lateCount }, (_, i) => <i key={i} className="used">{i + 1}</i>)}</span> : <span className="note">No late arrivals this month 🎉</span>}
             <span className="note">Resets on the 1st of the month.</span></div> : null}
@@ -935,8 +935,8 @@ function EntryRow({ e, day, locked, userId, clients, jobs, supabase, say, onSave
   if (e && (locked || !editing)) {
     const c = clients.find((x) => x.id === e.client_id);
     const j = jobs.find((x) => x.id === e.job_id);
-    return <tr><td>{c?.name ?? e.client_text ?? "General / admin"}{!c && e.client_text ? <span className="note" title="Typed by hand, not in the system"> ✎</span> : null}</td><td>{j ? `${svcLabel(j.service)} · ${j.period}` : e.job_text || "—"}</td><td className="mono" style={{ textAlign: "right" }}>{Number(e.hours.toFixed(2))} h</td>
-      <td>{e.start_time && e.end_time ? <div className="tsess"><span className="tchip">{tTxt(e.start_time)}–{tTxt(e.end_time)}<i>{Number(e.hours.toFixed(2))}h</i></span></div> : null}
+    return <tr><td>{c?.name ?? e.client_text ?? "General / admin"}{!c && e.client_text ? <span className="note" title="Typed by hand, not in the system"> ✎</span> : null}</td><td>{j ? `${svcLabel(j.service)} · ${j.period}` : e.job_text || "—"}</td><td className="mono" style={{ textAlign: "right" }}>{hmS(e.hours * 60)}</td>
+      <td>{e.start_time && e.end_time ? <div className="tsess"><span className="tchip">{tTxt(e.start_time)}–{tTxt(e.end_time)}<i>{hmS(e.hours * 60)}</i></span></div> : null}
         {e.description ? <div className="tcomment" style={{ whiteSpace: "pre-wrap" }}>{e.description}</div> : <div className="note tcomment">No comment</div>}</td>
       <td style={{ textAlign: "right", whiteSpace: "nowrap" }}>{locked ? null : <><button type="button" className="link" onClick={() => { setV(init()); setEditing(true); }}>Edit</button><button type="button" className="link" onClick={remove} style={{ marginLeft: 8 }}>Remove</button></>}</td></tr>;
   }
@@ -954,7 +954,7 @@ function EntryRow({ e, day, locked, userId, clients, jobs, supabase, say, onSave
         : <select aria-label="Job" value={v.job_id} onChange={(x) => x.target.value === "__type" ? setV({ ...v, job_id: "", typeJob: true }) : setV({ ...v, job_id: x.target.value })} style={{ maxWidth: 190 }}>
           <option value="">{v.client_id ? "Pick job…" : "—"}</option>{clientJobs.map((j) => <option key={j.id} value={j.id}>{svcLabel(j.service)} · {j.period}</option>)}<option value="__type">✎ Type the job or work…</option></select>}</td>
       <td className="mono" style={{ textAlign: "right", whiteSpace: "nowrap" }}>{useTimes
-        ? <><b>{hours > 0 ? `${Number(hours.toFixed(2))} h` : "— h"}</b><div className="note" style={{ fontSize: 11 }}>from the times</div></>
+        ? <><b>{hours > 0 ? hmS(hours * 60) : "—"}</b><div className="note" style={{ fontSize: 11 }}>from the times</div></>
         : <><span className="tshm"><input aria-label="Hours" type="number" min="0" max="24" step="1" placeholder="0" value={v.mh} onChange={(x) => setV({ ...v, mh: x.target.value })} />h
             <input aria-label="Minutes" type="number" min="0" max="59" step="5" placeholder="0" value={v.mm} onChange={(x) => setV({ ...v, mm: x.target.value })} />m</span>
           <div className="note" style={{ fontSize: 11 }}>or use start and end time</div></>}</td>
@@ -1049,9 +1049,9 @@ function TimerLine({ list, locked, clients, jobs, supabase, say, onSaved }: {
   }
   return <tr className="tsline">
     <td>{c?.name ?? "General / admin"}</td><td>{j ? `${svcLabel(j.service)} · ${j.period}` : "—"}</td>
-    <td className="mono" style={{ textAlign: "right" }}>{Number(total.toFixed(2))} h</td>
+    <td className="mono" style={{ textAlign: "right" }}>{hmS(total * 60)}</td>
     <td>
-      <div className="tsess" title="Timer start and stop times can't be changed">{parts.map(({ e, p }) => <span key={e.id} className="tchip">🔒 {p.start}{p.end ? `–${p.end}` : ""}{p.label ? ` · ${p.label}` : ""}<i>{Number(Number(e.hours).toFixed(2))}h</i></span>)}</div>
+      <div className="tsess" title="Timer start and stop times can't be changed">{parts.map(({ e, p }) => <span key={e.id} className="tchip">🔒 {p.start}{p.end ? `–${p.end}` : ""}{p.label ? ` · ${p.label}` : ""}<i>{hmS(Number(e.hours) * 60)}</i></span>)}</div>
       {editing ? <><textarea aria-label="Comment" autoFocus rows={Math.min(6, Math.max(2, text.split("\n").length))} value={text} onChange={(x) => setText(x.target.value)}
           placeholder="Comment: what you did on this job, what is left, anything to follow up" style={{ width: "100%", resize: "vertical", font: "inherit", marginTop: 6 }}
           onKeyDown={(x) => { if (x.key === "Enter" && !x.shiftKey) { x.preventDefault(); save(); } if (x.key === "Escape") { setEditing(false); setText(comment); } }} />
