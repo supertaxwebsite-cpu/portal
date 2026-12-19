@@ -1062,3 +1062,28 @@ tr.tsadd td{background:color-mix(in srgb,var(--accent) 5%,transparent);vertical-
 tr.tsrunning td{background:var(--ok-soft)}.tchip.run{border-color:var(--ok);color:var(--ok)}
 .paysearch{padding:12px 14px;border-bottom:1px solid var(--line)}.paysearch input{width:100%;padding:8px 12px;border:1px solid var(--line);border-radius:8px;font:inherit;font-size:14px}
 .taskhead .swapbtn{white-space:nowrap}
+
+/* Reports tab */
+.reports .rtabs{display:flex;gap:6px;flex-wrap:wrap;margin:4px 0 10px}
+.reports .rtabs button{border-radius:8px}
+.reports .rtabs button.on{background:var(--brand,#1d4ed8);color:#fff;border-color:transparent}
+.reports .rfilters{display:flex;gap:8px;flex-wrap:wrap;margin-bottom:10px}
+.reports .rtiles{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:12px;margin-bottom:14px}
+.reports .rtiles .panel{padding:12px 14px}.reports .rtiles b{font-size:22px;display:block}.reports .rtiles span{font-size:12px;color:var(--muted)}
+.reports .rpanel{padding:0;overflow:hidden;margin-bottom:16px}
+.reports .rpanel .ph{display:flex;align-items:center;gap:10px;flex-wrap:wrap;padding:12px 14px}.reports .rpanel .ph h2{font-size:15px;margin:0}.reports .rpanel .ph .sp{margin-left:auto}
+.reports .rtable{width:100%;border-collapse:collapse;font-size:12.5px}
+.reports .rtable th,.reports .rtable td{padding:8px 10px;border-top:1px solid var(--line);text-align:left}
+.reports .rtable th{font-size:10.5px;color:var(--muted);background:var(--surface-2);text-transform:uppercase;white-space:nowrap}
+.reports .rtable .n{text-align:center}
+.reports .rtable tr.on td{background:#f5f8ff}
+.reports .rtable tfoot td{font-weight:700;background:var(--surface-2)}
+.reports .rcell{display:inline-block;min-width:34px;padding:3px 6px;border-radius:6px;font-weight:600;border:0;background:transparent;color:inherit;font-size:12.5px;cursor:pointer}
+.reports span.rcell{cursor:default}
+.reports .rcell.h0{color:#c3c9d4;font-weight:500}.reports .rcell.h1{background:#eef4ff}.reports .rcell.h2{background:#d8e6ff}.reports .rcell.h3{background:#b4cdfd}.reports .rcell.h4{background:#7fa8f7;color:#fff}
+.reports .rcell.hw{background:#fff2d6;color:#92400e}.reports .rcell.hr{background:#ffe0e0;color:#b42318}
+.reports span.rcell.rage{font-weight:500}
+.reports .rcell.rtot{font-weight:700}
+.reports .rbar{display:flex;height:16px;border-radius:5px;overflow:hidden}.reports .rbar i{display:block}
+.reports .rlegend{display:flex;gap:6px;flex-wrap:wrap;margin-top:8px}
+.reports .rlegend button{font-size:11.5px;padding:3px 8px;display:inline-flex;align-items:center;gap:5px}.reports .rlegend i{width:10px;height:10px;border-radius:2px;display:inline-block}

@@ -39,13 +39,14 @@ import MyJobs, { fmtHours } from "./MyJobs";
 import StaffHome from "./StaffHome";
 import ClientReplies, { newReplies, type MailRow } from "./ClientReplies";
 import InboxView from "./InboxView";
+import Reports from "./Reports";
 import { MyQueries, NeedsAttention, ReviewByPerson, ReviewTypes, useMyQueries } from "./OverviewPanels";
 import { checkImport, parseCsv, type ImportCheck } from "@/lib/clientImport";
 
-type View = "overview" | "jobs" | "payroll" | "inbox" | "clients" | "prospects" | "timesheet" | "team" | "meetings" | "management";
+type View = "overview" | "jobs" | "payroll" | "inbox" | "clients" | "prospects" | "timesheet" | "team" | "meetings" | "reports" | "management";
 /** Statuses where nothing more needs doing: kept out of the unassigned list. */
 const FINISHED = new Set(["done", "sent_for_sign", "lodged"]);
-const VIEWS: View[] = ["overview", "jobs", "payroll", "inbox", "clients", "prospects", "timesheet", "team", "meetings", "management"];
+const VIEWS: View[] = ["overview", "jobs", "payroll", "inbox", "clients", "prospects", "timesheet", "team", "meetings", "reports", "management"];
 /** A dropdown of tick boxes: pick one or several values (stored comma-separated; empty means all). */
 function MultiPick({ id, all, value, options, onChange }: { id: string; all: string; value: string; options: { v: string; l: string; short?: string }[]; onChange: (v: string) => void }) {
   const picked = value ? value.split(",") : [];
@@ -1289,6 +1290,7 @@ export default function Workspace({ me, viewer, onViewAs }: {
       {view === "prospects" && canSeeTeam ? <ProspectsView key={navTick} supabase={supabase} meId={me.id} team={team} clients={clients} canDelete={canDelete} personName={personName} say={say} onOpenClient={openClient} onChanged={load} /> : null}
       {view === "timesheet" ? <Timesheet key={navTick} timers={running && !teamRunning.some((t) => t.id === running.id) ? [...teamRunning, running] : teamRunning} me={me} supabase={supabase} people={people} visible={profiles.filter((p) => p.active)} clients={clients} jobs={jobs} canSeeTeam={canTeamTimesheet} say={say} startTab={tsTab} /> : null}
       {view === "team" && canTeamTab ? <><TeamView /><ActivityLog supabase={supabase} jobs={jobs} clients={clients} people={people} onOpenJob={(j) => openJob(j)} /></> : null}
+      {view === "reports" && canSeeTeam ? <Reports key={navTick} jobs={jobs} clients={clients} personName={personName} onOpenJob={(j) => openJob(j)} /> : null}
       {view === "management" && me.role === "master" ? <Management key={navTick} supabase={supabase} meId={me.id} clients={clients} personName={personName} say={say} /> : null}
       {view === "meetings" && canSeeTeam ? <MeetingsView key={navTick} meetings={meetings} meId={me.id} isMaster={isMaster} personName={personName} clientName={clientName}
         onBook={(date) => setModal({ kind: "meeting", date })} onOpen={(m) => setModal({ kind: "meeting", meeting: m })}
@@ -1379,7 +1381,7 @@ function SignInCodePanel() {
 
 /* ---------- layout ---------- */
 function Shell({ me, view, go, live, showTeam, showTeamTab = showTeam, bell, wide, badges, viewOnly = false, children }: { me: Profile; viewOnly?: boolean; view: View; go: (v: View) => void; live: boolean; showTeam: boolean; showTeamTab?: boolean; bell?: React.ReactNode; wide?: boolean; badges?: Partial<Record<View, number>>; children: React.ReactNode }) {
-  const tabs: [View, string][] = [["overview", "Overview"], ["jobs", "Jobs"], ["payroll", "Payroll"], ...(me.role === "master" ? [["inbox", "Inbox"] as [View, string]] : []), ["clients", "Clients"], ...(showTeam ? [["prospects", "Prospects"] as [View, string]] : []), ["timesheet", "Timesheet"], ...(showTeamTab ? [["team", "Team"] as [View, string]] : []), ...(showTeam ? [["meetings", "Meetings"] as [View, string]] : []), ...(me.role === "master" ? [["management", "Management"] as [View, string]] : [])];
+  const tabs: [View, string][] = [["overview", "Overview"], ["jobs", "Jobs"], ["payroll", "Payroll"], ...(me.role === "master" ? [["inbox", "Inbox"] as [View, string]] : []), ["clients", "Clients"], ...(showTeam ? [["prospects", "Prospects"] as [View, string]] : []), ["timesheet", "Timesheet"], ...(showTeamTab ? [["team", "Team"] as [View, string]] : []), ...(showTeam ? [["meetings", "Meetings"] as [View, string]] : []), ...(showTeam ? [["reports", "Reports"] as [View, string]] : []), ...(me.role === "master" ? [["management", "Management"] as [View, string]] : [])];
   return (
     <>
       <header className="top"><div className="wrap">
