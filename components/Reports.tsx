@@ -21,6 +21,23 @@ const today = () => new Date().toISOString().slice(0, 10);
 const daysSince = (t: string) => Math.max(0, Math.floor((Date.now() - new Date(t).getTime()) / DAY));
 const isOverdue = (j: Job) => !!j.due_date && j.due_date < today();
 
+const MON = ["jan", "feb", "mar", "apr", "may", "jun", "jul", "aug", "sep", "oct", "nov", "dec"];
+/** Financial year (July to June, named by the June year) and quarter (Q1 = Jul–Sep) read from a job's period,
+ *  e.g. "FY2026", "Q1 FY27", "Annual GST FY25", "Nov 2026", "Pay 15 Nov 2026", "Pay 30-11-26". */
+export function periodInfo(period: string): { fy: number | null; q: number | null } {
+  const p = (period || "").toLowerCase();
+  const fromMonth = (m: number, y: number) => ({ fy: m >= 7 ? y + 1 : y, q: m >= 7 ? (m <= 9 ? 1 : 2) : (m <= 3 ? 3 : 4) });
+  let m = p.match(/\bq([1-4])\s*fy\s*(\d{2,4})\b/);
+  if (m) return { fy: m[2].length === 2 ? 2000 + Number(m[2]) : Number(m[2]), q: Number(m[1]) };
+  m = p.match(/\b(jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*\s+(\d{4})\b/);
+  if (m) return fromMonth(MON.indexOf(m[1]) + 1, Number(m[2]));
+  m = p.match(/\b(\d{1,2})-(\d{1,2})-(\d{2})\b/);
+  if (m && Number(m[2]) >= 1 && Number(m[2]) <= 12) return fromMonth(Number(m[2]), 2000 + Number(m[3]));
+  m = p.match(/\bfy\s*(\d{4}|\d{2})\b/);
+  if (m) return { fy: m[1].length === 2 ? 2000 + Number(m[1]) : Number(m[1]), q: null };
+  return { fy: null, q: null };
+}
+
 function csv(name: string, rows: unknown[][]) {
   const q = (x: unknown) => `"${String(x ?? "").replace(/"/g, '""')}"`;
   const blob = new Blob(["\ufeff" + rows.map((r) => r.map(q).join(",")).join("\r\n")], { type: "text/csv" });
@@ -37,6 +54,9 @@ export default function Reports({ jobs, clients, personName, onOpenJob }: {
 }) {
   const [tab, setTab] = useState<Tab>("stand");
   const [period, setPeriod] = useState("");
+  const [quarter, setQuarter] = useState("");
+  const [svc, setSvc] = useState("");
+  const [entity, setEntity] = useState("");
   const [practice, setPractice] = useState("");
   const [person, setPerson] = useState("");
   // The detail list: a job type and, optionally, one stage.
@@ -51,14 +71,20 @@ export default function Reports({ jobs, clients, personName, onOpenJob }: {
   const practices = useMemo(() => [...new Set(clients.map((c) => c.practice).filter(Boolean) as string[])].sort(), [clients]);
 
   const open = useMemo(() => jobs.filter((j) => isOpen(j.status) && stageOf(j) >= 0), [jobs]);
-  const periods = useMemo(() => [...new Set(open.map((j) => j.period).filter((p) => /^FY\d{4}$/.test(p)))].sort().reverse(), [open]);
+  const info = useMemo(() => new Map(jobs.map((j) => [j.id, periodInfo(j.period)])), [jobs]);
+  const periods = useMemo(() => [...new Set(open.map((j) => info.get(j.id)?.fy).filter(Boolean) as number[])].sort().reverse(), [open, info]);
+  const svcOpts = useMemo(() => [...new Set(open.map((j) => j.service))].sort((a, b) => svcLabel(a).localeCompare(svcLabel(b))), [open]);
+  const entities = useMemo(() => [...new Set(clients.map((c) => c.entity).filter(Boolean))].sort(), [clients]);
   const people = useMemo(() => [...new Set(open.flatMap((j) => [j.assignee_id, j.reviewer_id]).filter(Boolean) as string[])]
     .map((id) => ({ id, name: personName(id) })).sort((a, b) => a.name.localeCompare(b.name)), [open, personName]);
 
   const rows = useMemo(() => open.filter((j) =>
-    (!period || j.period === period || j.period.includes(`FY${period.slice(4)}`)) &&
+    (!period || info.get(j.id)?.fy === Number(period)) &&
+    (!quarter || info.get(j.id)?.q === Number(quarter)) &&
+    (!svc || j.service === svc) &&
+    (!entity || clientById.get(j.client_id)?.entity === entity) &&
     (!practice || clientById.get(j.client_id)?.practice === practice) &&
-    (!person || j.assignee_id === person || j.reviewer_id === person)), [open, period, practice, person, clientById]);
+    (!person || j.assignee_id === person || j.reviewer_id === person)), [open, period, quarter, svc, entity, practice, person, clientById, info]);
 
   const svcs = useMemo(() => {
     const known = SERVICES.map((s) => s.id).filter((id) => rows.some((j) => j.service === id));
@@ -111,9 +137,13 @@ export default function Reports({ jobs, clients, personName, onOpenJob }: {
       <div className="rtabs">
         <button type="button" className={tab === "stand" ? "on" : ""} onClick={() => setTab("stand")}>Where jobs stand</button>
         <button type="button" className={tab === "stuck" ? "on" : ""} onClick={() => setTab("stuck")}>Stuck &amp; overdue{stuck.length ? ` (${stuck.length})` : ""}</button>
+        {period || quarter || svc || entity || practice || person ? <button type="button" className="btnlink" onClick={() => { setPeriod(""); setQuarter(""); setSvc(""); setEntity(""); setPractice(""); setPerson(""); }}>Clear filters</button> : null}
       </div>
       <div className="rfilters">
-        <select aria-label="Year" value={period} onChange={(e) => setPeriod(e.target.value)}><option value="">All years and periods</option>{periods.map((p) => <option key={p} value={p}>{p}</option>)}</select>
+        <select aria-label="Financial year" value={period} onChange={(e) => setPeriod(e.target.value)}><option value="">All financial years</option>{periods.map((p) => <option key={p} value={p}>FY{p} (Jul {p - 1} – Jun {p})</option>)}</select>
+        <select aria-label="Quarter" value={quarter} onChange={(e) => setQuarter(e.target.value)}><option value="">All quarters</option><option value="1">Q1 (Jul–Sep)</option><option value="2">Q2 (Oct–Dec)</option><option value="3">Q3 (Jan–Mar)</option><option value="4">Q4 (Apr–Jun)</option></select>
+        <select aria-label="Job type" value={svc} onChange={(e) => setSvc(e.target.value)}><option value="">All job types</option>{svcOpts.map((s) => <option key={s} value={s}>{svcLabel(s)}</option>)}</select>
+        {entities.length > 1 ? <select aria-label="Client type" value={entity} onChange={(e) => setEntity(e.target.value)}><option value="">All client types</option>{entities.map((x) => <option key={x}>{x}</option>)}</select> : null}
         {practices.length > 1 ? <select aria-label="Practice" value={practice} onChange={(e) => setPractice(e.target.value)}><option value="">All practices</option>{practices.map((p) => <option key={p}>{p}</option>)}</select> : null}
         <select aria-label="Team member" value={person} onChange={(e) => setPerson(e.target.value)}><option value="">All team members</option>{people.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}</select>
       </div>
