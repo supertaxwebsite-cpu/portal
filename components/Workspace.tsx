@@ -1287,7 +1287,7 @@ export default function Workspace({ me, viewer, onViewAs }: {
         onStart={startJob} onStop={stopJob} onSubmit={submitForReview} wasStarted={wasStarted} onStep={payrollStep} onOpen={(j) => openJob(j)} onNew={() => setModal({ kind: "job", service: "payroll" })} /> : null}
       {view === "clients" ? (clientForDetail ? ClientDetail({ c: clientForDetail }) : ClientsView()) : null}
       {view === "inbox" && me.role === "master" ? <InboxView key={navTick} supabase={supabase} jobs={jobs} clients={clients} say={say} onOpenJob={(j) => openJob(j)} /> : null}
-      {view === "prospects" && canSeeTeam ? <ProspectsView key={navTick} supabase={supabase} meId={me.id} team={team} clients={clients} canDelete={canDelete} personName={personName} say={say} onOpenClient={openClient} onChanged={load} /> : null}
+      {view === "prospects" && canSeeTeam ? <ProspectsView key={navTick} practices={myPractices} supabase={supabase} meId={me.id} team={team} clients={clients} canDelete={canDelete} personName={personName} say={say} onOpenClient={openClient} onChanged={load} /> : null}
       {view === "timesheet" ? <Timesheet key={navTick} timers={running && !teamRunning.some((t) => t.id === running.id) ? [...teamRunning, running] : teamRunning} me={me} supabase={supabase} people={people} visible={profiles.filter((p) => p.active)} clients={clients} jobs={jobs} canSeeTeam={canTeamTimesheet} say={say} startTab={tsTab} /> : null}
       {view === "team" && canTeamTab ? <><TeamView /><ActivityLog supabase={supabase} jobs={jobs} clients={clients} people={people} onOpenJob={(j) => openJob(j)} /></> : null}
       {view === "reports" && canSeeTeam ? <Reports key={navTick} jobs={jobs} clients={clients} personName={personName} onOpenJob={(j) => openJob(j)} /> : null}

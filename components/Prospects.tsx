@@ -36,8 +36,8 @@ function Overlay({ onClose, children }: { onClose: () => void; children: React.R
 }
 
 /** Possible new clients still in discussion. Kept apart from the client list and job counts. */
-export default function ProspectsView({ supabase, meId, team, clients, canDelete, personName, say, onOpenClient, onChanged }: {
-  supabase: SB; meId: string; team: Person[]; clients: Client[]; canDelete: boolean;
+export default function ProspectsView({ supabase, meId, team, clients, canDelete, personName, say, onOpenClient, onChanged, practices = [...PRACTICES] }: {
+  practices?: string[]; supabase: SB; meId: string; team: Person[]; clients: Client[]; canDelete: boolean;
   personName: (id: string | null) => string; say: (m: string, err?: boolean) => void;
   onOpenClient: (id: string) => void; onChanged: () => void;
 }) {
@@ -219,7 +219,7 @@ export default function ProspectsView({ supabase, meId, team, clients, canDelete
           <p className="note" style={{ margin: "0 16px 14px" }}>When a prospect is won, Convert to client creates the client with their contact details and services. Drag a card onto Won to convert it.</p></div>
       </div>
       <p className="note" style={{ marginTop: 10 }}>Prospects are not counted in your client totals, jobs or workload. Don&apos;t store TFNs, passwords or bank details here.</p>
-      {edit ? <ProspectModal p={edit === "new" ? null : edit} meId={meId} team={team} canDelete={canDelete} busy={busy} onClose={() => setEdit(null)}
+      {edit ? <ProspectModal practices={practices} p={edit === "new" ? null : edit} meId={meId} team={team} canDelete={canDelete} busy={busy} onClose={() => setEdit(null)}
         onConvert={edit !== "new" && OPEN.has(edit.stage) ? () => { const p = edit; setEdit(null); convert(p); } : undefined}
         onSave={async (row) => { const ok = edit === "new" ? await run(supabase.from("prospects").insert(row), "Prospect added") : await run(supabase.from("prospects").update(row).eq("id", edit.id), "Prospect saved"); if (ok) setEdit(null); }}
         onDelete={edit !== "new" ? async () => { if (!window.confirm(`Delete ${edit.name}? This can't be undone. To keep a record, set the stage to Lost instead.`)) return; if (await run(supabase.from("prospects").delete().eq("id", edit.id), "Prospect deleted")) setEdit(null); } : undefined} />
@@ -228,12 +228,12 @@ export default function ProspectsView({ supabase, meId, team, clients, canDelete
   );
 }
 
-function ProspectModal({ p, meId, team, canDelete, busy, onClose, onSave, onDelete, onConvert }: {
-  p: Prospect | null; meId: string; team: Person[]; canDelete: boolean; busy: boolean; onClose: () => void;
+function ProspectModal({ practices, p, meId, team, canDelete, busy, onClose, onSave, onDelete, onConvert }: {
+  practices: string[]; p: Prospect | null; meId: string; team: Person[]; canDelete: boolean; busy: boolean; onClose: () => void;
   onSave: (row: Partial<Prospect>) => Promise<void>; onDelete?: () => Promise<void>; onConvert?: () => void;
 }) {
   const [v, setV] = useState({
-    practice: p?.practice ?? DEFAULT_PRACTICE, name: p?.name ?? "", entity: p?.entity ?? "Individual", contact: p?.contact ?? "", email: p?.email ?? "", phone: p?.phone ?? "",
+    practice: p?.practice ?? (practices.includes(DEFAULT_PRACTICE) ? DEFAULT_PRACTICE : practices[0] ?? DEFAULT_PRACTICE), name: p?.name ?? "", entity: p?.entity ?? "Individual", contact: p?.contact ?? "", email: p?.email ?? "", phone: p?.phone ?? "",
     services: p?.services ?? [], fee: p?.fee != null ? String(p.fee) : "", source: p?.source ?? "", stage: p?.stage ?? "new",
     follow_up: p?.follow_up ?? "", owner_id: p?.owner_id ?? meId, notes: p?.notes ?? "", lost_reason: p?.lost_reason ?? "",
   });
@@ -244,7 +244,7 @@ function ProspectModal({ p, meId, team, canDelete, busy, onClose, onSave, onDele
       onSave({ ...v, name: v.name.trim(), fee: v.fee.trim() === "" ? null : Number(v.fee), follow_up: v.follow_up || null, owner_id: v.owner_id || null, lost_reason: v.stage === "lost" ? v.lost_reason : "" }); }}>
       <header><h2>{p ? "Edit prospect" : "Add prospect"}</h2><button type="button" onClick={onClose}>Close</button></header>
       <div className="body">
-        <label className="f">Practice<select id="p-practice" value={v.practice} onChange={set("practice")}>{PRACTICES.map((x) => <option key={x} value={x}>{x}</option>)}</select></label>
+        <label className="f">Practice<select id="p-practice" value={v.practice} onChange={set("practice")}>{[...new Set([...practices, v.practice])].map((x) => <option key={x} value={x}>{x}</option>)}</select></label>
         <label className="f">Entity type<select id="p-entity" value={v.entity} onChange={set("entity")}>{ENTITIES.map((x) => <option key={x} value={x}>{x}</option>)}</select></label>
         <label className="f full">Name (person or business)<input id="p-name" required maxLength={200} value={v.name} onChange={set("name")} placeholder="e.g. Sharma Holdings Pty Ltd" /></label>
         <label className="f">Contact person<input id="p-contact" value={v.contact} onChange={set("contact")} /></label>

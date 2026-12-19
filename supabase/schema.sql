@@ -3745,3 +3745,31 @@ begin
 end $$;
 revoke all on function public.hand_review(uuid, uuid, text) from public, anon;
 grant execute on function public.hand_review(uuid, uuid, text) to authenticated;
+-- Practice Desk: people limited to some practices (e.g. Titan Tax only) see only those practices'
+-- prospects, and only meetings about clients they can see. Master admins and people with
+-- no practice limit see everything, as before. Safe to run more than once.
+create or replace function public.can_see_practice(p_practice text) returns boolean
+language sql stable security definer set search_path = public as $$
+  select exists (select 1 from public.profiles p where p.id = auth.uid() and p.active and (
+    p.role = 'master' or cardinality(p.practices) = 0 or coalesce(p_practice, 'Supertax') = any (p.practices)));
+$$;
+revoke all on function public.can_see_practice(text) from public, anon;
+grant execute on function public.can_see_practice(text) to authenticated;
+
+drop policy if exists "members read prospects" on public.prospects;
+create policy "members read prospects" on public.prospects
+  for select to authenticated using (public.is_active_member() and public.can_see_practice(practice));
+drop policy if exists "members add prospects" on public.prospects;
+create policy "members add prospects" on public.prospects
+  for insert to authenticated with check (public.is_active_member() and public.can_see_practice(practice));
+drop policy if exists "members edit prospects" on public.prospects;
+create policy "members edit prospects" on public.prospects
+  for update to authenticated using (public.is_active_member() and public.can_see_practice(practice))
+  with check (public.is_active_member() and public.can_see_practice(practice));
+
+drop policy if exists "see own, invited or as master" on public.meetings;
+create policy "see own, invited or as master" on public.meetings
+  for select to authenticated using (public.is_active_member() and (
+    public.my_role() = 'master'
+    or ((owner_id = auth.uid() or auth.uid() = any (attendees))
+        and (client_id is null or exists (select 1 from public.clients c where c.id = meetings.client_id)))));
