@@ -3801,3 +3801,25 @@ begin
 end $$;
 revoke all on function public.assign_job(uuid, uuid, text) from public, anon;
 grant execute on function public.assign_job(uuid, uuid, text) to authenticated;
+-- Practice Desk: team members with "Can assign any job to a team member" see every job
+-- of the clients they can see (their practices and client types), like a team leader does.
+-- Everyone else is unchanged. Safe to run more than once.
+create or replace function public.can_see_job(j public.jobs) returns boolean
+language sql stable security definer set search_path = public as $$
+  select public.is_active_member() and (
+    public.my_role() = 'master'
+    or (public.my_role() = 'manager' and public.can_see_client(j.client_id, (select c.entity from public.clients c where c.id = j.client_id)))
+    or (coalesce((select p.can_assign_jobs from public.profiles p where p.id = auth.uid()), false)
+        and public.can_see_client(j.client_id, (select c.entity from public.clients c where c.id = j.client_id)))
+    or (j.assignee_id is null and j.status not in ('done', 'sent_for_sign', 'lodged')
+        and public.can_see_client(j.client_id, (select c.entity from public.clients c where c.id = j.client_id)))
+    or (j.status = 'sent_for_sign' and coalesce((select p.can_mark_signed from public.profiles p where p.id = auth.uid()), false)
+        and public.can_see_client(j.client_id, (select c.entity from public.clients c where c.id = j.client_id)))
+    or j.assignee_id = auth.uid()
+    or j.reviewer_id = auth.uid()
+    or j.query_from = auth.uid()
+    or j.sign_owner = auth.uid()
+    or exists (select 1 from public.job_queries q where q.job_id = j.id and q.to_id = auth.uid())
+    or exists (select 1 from public.timesheet_entries e where e.job_id = j.id and e.user_id = auth.uid())
+  );
+$$;
