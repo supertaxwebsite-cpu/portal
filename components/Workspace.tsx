@@ -85,6 +85,7 @@ type Modal =
   | { kind: "query"; job: Job; mode: "send" | "answer" }
   | { kind: "handsign"; job: Job }
   | { kind: "handreview"; job: Job }
+  | { kind: "assign"; job: Job }
   | { kind: "submit"; job: Job }
   | { kind: "temp"; name: string; email: string; password: string }
   | { kind: "confirm"; title: string; text: string; yes: string; run: () => Promise<boolean | void> }
@@ -240,6 +241,9 @@ export default function Workspace({ me, viewer, onViewAs }: {
     return () => { live = false; };
   }, [supabase, view, jobs]);
   const canSeeTeam = canManage;
+  // Managers, masters and staff with "Assigns jobs" can give a job to anyone.
+  const canAssign = canManage || !!me.can_assign_jobs;
+  const staffMineOnly = me.role === "staff" && !me.can_assign_jobs;
   // Team leaders only get the Team tab and the team Timesheet when a master admin ticks them.
   const canTeamTab = isMaster || (me.role === "manager" && !!me.can_see_team_tab);
   const canTeamTimesheet = isMaster || (me.role === "manager" && !!me.can_access_timesheet);
@@ -821,7 +825,7 @@ export default function Workspace({ me, viewer, onViewAs }: {
         if (FINISHED.has(j.status)) return false; // nothing left to do on these
       }
       else if (f.assignee && j.assignee_id !== f.assignee) return false;
-      else if (!f.assignee && me.role === "staff" && j.assignee_id !== me.id) return false; // staff pick Mine or Unassigned; Mine is the default
+      else if (!f.assignee && staffMineOnly && j.assignee_id !== me.id) return false; // staff pick Mine or Unassigned; Mine is the default
       if (f.due) {
         if (f.due === "nodate") { if (j.due_date) return false; }
         else {
@@ -907,7 +911,7 @@ export default function Workspace({ me, viewer, onViewAs }: {
           <select id="jf-due" aria-label="Due" value={jf.due} onChange={set("due")}>
             {[["", "Any due date"], ["overdue", "Overdue"], ["week", "Due in 7 days"], ["week_or_overdue", "Overdue or due in 7 days"], ["month", "Due in 30 days"], ["nodate", "No due date"]].map(([v, l]) => <option key={v} value={v}>{l}</option>)}
           </select>
-          <select id="jf-assignee" aria-label="Assigned to" value={me.role === "staff" && jf.assignee !== "__none" ? me.id : jf.assignee} onChange={set("assignee")}>{me.role === "staff"
+          <select id="jf-assignee" aria-label="Assigned to" value={staffMineOnly && jf.assignee !== "__none" ? me.id : jf.assignee} onChange={set("assignee")}>{staffMineOnly
             ? <><option value={me.id}>Mine</option><option value="__none">Unassigned</option></>
             : <><option value="">Anyone</option><option value="__none">Unassigned</option>{team.map((p) => <option key={p.id} value={p.id}>{p.full_name}</option>)}</>}</select>
           <ClientPicker id="jf-client" clients={clients} value={jf.client} emptyLabel="All clients" onChange={(id) => setJf({ ...jf, client: id })} style={{ minWidth: 200 }} />
@@ -933,7 +937,7 @@ export default function Workspace({ me, viewer, onViewAs }: {
                         {fl?.f ? <span className="jf f" title={`${fl.f} file${fl.f === 1 ? "" : "s"}`}>📎 {fl.f}</span> : null}
                       </div> : null}</td>
                     <td><Stage j={j} /></td>
-                    <td title={personName(j.assignee_id)}>{personName(j.assignee_id).split(" ")[0] || (me.role === "staff" && isOpen(j.status) ? <button type="button" title="Make this job yours" onClick={() => save(() => supabase.from("jobs").update({ assignee_id: me.id }).eq("id", j.id), "The job is yours. It's in My tasks now")}>Take it</button> : <span className="muted">Unassigned</span>)}</td>
+                    <td title={personName(j.assignee_id)}>{personName(j.assignee_id).split(" ")[0] || (me.role === "staff" && isOpen(j.status) ? <button type="button" title="Make this job yours" onClick={() => save(() => supabase.from("jobs").update({ assignee_id: me.id }).eq("id", j.id), "The job is yours. It's in My tasks now")}>Take it</button> : <span className="muted">Unassigned</span>)}{me.role === "staff" && canAssign && isOpen(j.status) ? <> <button type="button" title="Give this job to a team member" onClick={() => setModal({ kind: "assign", job: j })}>👤 Assign</button></> : null}</td>
                     <td title={personName(j.reviewer_id)}>{personName(j.reviewer_id).split(" ")[0] || <span className="muted">—</span>}</td>
                     <td><TimeLeft j={j} /></td>
                     <td><StatusSelect j={j} /></td>
@@ -1215,6 +1219,7 @@ export default function Workspace({ me, viewer, onViewAs }: {
                 {p.role !== "master" ? chip(p.can_create_clients !== false, "Can create clients") : null}
                 {p.role !== "master" ? chip(!!p.can_mark_signed, "Moves signed jobs to Ready to lodge") : null}
                 {p.role !== "master" ? chip(!!p.can_send_result_email, "Sends result emails", isMaster && p.active ? async () => { const allow = !p.can_send_result_email; if (await adminCall(`/api/admin/users/${p.id}`, "PATCH", { canSendResultEmail: allow })) say(allow ? `${p.full_name} can now send result emails to clients` : `${p.full_name} can no longer send result emails`); } : undefined) : null}
+                {p.role === "staff" ? chip(!!p.can_assign_jobs, "Assigns jobs", isMaster && p.active ? async () => { const allow = !p.can_assign_jobs; if (await adminCall(`/api/admin/users/${p.id}`, "PATCH", { canAssignJobs: allow })) say(allow ? `${p.full_name} can now assign jobs to team members` : `${p.full_name} can no longer assign jobs`); } : undefined) : null}
                 {p.role === "staff" ? chip(p.can_send_client_query !== false, "Sends client queries", isMaster && p.active ? async () => { const allow = p.can_send_client_query === false; if (await adminCall(`/api/admin/users/${p.id}`, "PATCH", { canSendClientQuery: allow })) say(allow ? `${p.full_name} can send client queries again` : `${p.full_name} can no longer send client queries. They ask their team leader instead`); } : undefined) : null}
                 {p.role !== "master" ? chip(p.can_create_jobs !== false, p.job_services?.length ? `Creates ${p.job_services.map(svcLabel).join(", ")} jobs only` : "Can create jobs") : null}
                 {p.role !== "master" ? chip(!!p.can_see_mgmt_notes, "Sees management notes") : chip(true, "Sees management notes")}
@@ -1280,7 +1285,7 @@ export default function Workspace({ me, viewer, onViewAs }: {
           running={running} busy={timerBusy} onStart={startJob} onStop={stopJob} wasStarted={wasStarted} onBack={() => { setJobPageId(null); window.scrollTo(0, 0); }}
           onEdit={(tab) => setModal({ kind: "job", job: jp, tab })} onOpenClient={openClient} onNewClient={() => (canCreateClient ? setModal({ kind: "client" }) : say("You don't have access to create clients. Ask your manager.", true))}
           flag={flags.get(jp.id)} related={links.filter((l) => l.client_id === jp.client_id || l.related_id === jp.client_id).length}
-          onApprove={approveReview} onSendBack={sendBackReview} onHandSign={(j) => setModal({ kind: "handsign", job: j })} onHandReview={(j) => setModal({ kind: "handreview", job: j })} onTakeSign={(j) => save(() => supabase.rpc("hand_signing", { p_job: j.id, p_to: me.id, p_note: "" }), "You're doing the signing. Press Start, then Sent for signing.")} onRaised={queryRaised} onAnswered={queryAnswered} onPassed={() => setQTick((n) => n + 1)}
+          onApprove={approveReview} onSendBack={sendBackReview} onHandSign={(j) => setModal({ kind: "handsign", job: j })} onHandReview={(j) => setModal({ kind: "handreview", job: j })} onAssign={canAssign ? (j) => setModal({ kind: "assign", job: j }) : undefined} onTakeSign={(j) => save(() => supabase.rpc("hand_signing", { p_job: j.id, p_to: me.id, p_note: "" }), "You're doing the signing. Press Start, then Sent for signing.")} onRaised={queryRaised} onAnswered={queryAnswered} onPassed={() => setQTick((n) => n + 1)}
           onComplete={(j) => setModal({ kind: "submit", job: j })} onDone={markDone} onAudit={auditStep} onSentForSign={markSentForSign} onSigned={markSigned} onClientChanges={clientChanges} onClientSigned={markClientSigned} onPayStep={payrollStep} onReplied={(j) => myStatus(j, "in_progress")} />;
       })() : null}
       {view === "payroll" ? <PayrollView key={navTick} jobs={jobs} clients={clients} meId={me.id} canSignOff={canManage} clientName={clientName} personName={personName} running={running} busy={timerBusy}
@@ -1330,6 +1335,8 @@ export default function Workspace({ me, viewer, onViewAs }: {
         run={(to, note) => sendForReview(modal.job, to, note)} /> : null}
       {modal?.kind === "handsign" ? <HandSignModal job={modal.job} me={me} team={team} clientName={clientName} personName={personName} onClose={close}
         run={async (to, note) => { if (await save(() => supabase.rpc("hand_signing", { p_job: modal.job.id, p_to: to, p_note: note }), `Handed to ${personName(to)}. It's in their My jobs now`)) close(); }} /> : null}
+      {modal?.kind === "assign" ? <AssignModal job={modal.job} me={me} team={team} clientName={clientName} personName={personName} onClose={close}
+        run={async (to, note) => { if (await save(() => supabase.rpc("assign_job", { p_job: modal.job.id, p_to: to || null, p_note: note }), to ? `Job given to ${personName(to)}. It's in their My jobs now` : "Job unassigned")) close(); }} /> : null}
       {modal?.kind === "handreview" ? <HandSignModal review job={modal.job} me={me} team={team} clientName={clientName} personName={personName} onClose={close}
         run={async (to, note) => { if (await save(() => supabase.rpc("hand_review", { p_job: modal.job.id, p_to: to, p_note: note }), `Review handed to ${personName(to)}. It's in their To review now`)) close(); }} /> : null}
       {modal?.kind === "query" ? <QueryModal job={modal.job} mode={modal.mode} me={me} team={team} clientName={clientName} personName={personName}
@@ -1947,6 +1954,29 @@ function SubmitModal({ job, me, team, suggested, clientName, run, onClose }: {
         <div className="full hint">Your timer stops and the time goes to your timesheet. The job moves to Ready for review in their My jobs and they get a bell notification. You can&apos;t change its status after this unless they send it back to you.</div>
       </div>
       <footer><span /><div className="row"><button type="button" onClick={onClose}>Cancel</button><button type="submit" className="primary" disabled={busy || !to}>Submit for review</button></div></footer>
+    </form></Overlay>
+  );
+}
+
+function AssignModal({ job, me, team, clientName, personName, run, onClose }: {
+  job: Job; me: Profile; team: Person[]; clientName: (id: string) => string; personName: (id: string | null) => string;
+  run: (to: string, note: string) => Promise<void>; onClose: () => void;
+}) {
+  const [to, setTo] = useState("");
+  const [note, setNote] = useState("");
+  const [busy, setBusy] = useState(false);
+  return (
+    <Overlay onClose={onClose}><form className="modal" onSubmit={async (e) => { e.preventDefault(); setBusy(true); await run(to === "__none" ? "" : to, note); setBusy(false); }}>
+      <header><h2>Assign this job</h2><button type="button" onClick={onClose}>Close</button></header>
+      <div className="body">
+        <p className="full muted" style={{ margin: 0 }}>{clientName(job.client_id)} · {svcLabel(job.service)} · {job.period} · {job.assignee_id ? `now with ${job.assignee_id === me.id ? "you" : personName(job.assignee_id)}` : "unassigned"}</p>
+        <label className="f full">Give it to<select id="as-to" required value={to} onChange={(e) => setTo(e.target.value)}>
+          <option value="">Choose a team member…</option>{team.filter((p) => p.id !== job.assignee_id).map((p) => <option key={p.id} value={p.id}>{p.id === me.id ? `${p.full_name} (me)` : p.full_name}</option>)}
+          {job.assignee_id ? <option value="__none">Nobody (unassign)</option> : null}</select></label>
+        <label className="f full">Note (optional)<textarea id="as-note" placeholder="e.g. Please start this week, the client has sent everything" value={note} onChange={(e) => setNote(e.target.value)} /></label>
+        <div className="full hint">The job moves to their My jobs and they get a bell notification. The note is saved in the job&apos;s history.</div>
+      </div>
+      <footer><span /><div className="row"><button type="button" onClick={onClose}>Cancel</button><button type="submit" className="primary" disabled={busy || !to}>Assign</button></div></footer>
     </form></Overlay>
   );
 }

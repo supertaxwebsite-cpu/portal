@@ -3773,3 +3773,31 @@ create policy "see own, invited or as master" on public.meetings
     public.my_role() = 'master'
     or ((owner_id = auth.uid() or auth.uid() = any (attendees))
         and (client_id is null or exists (select 1 from public.clients c where c.id = meetings.client_id)))));
+-- Practice Desk: "Assigns jobs" permission for team members (e.g. Meenal).
+-- With it ticked, a team member can give any open job they can see to a team member.
+-- Add-only. Safe to run more than once.
+alter table public.profiles add column if not exists can_assign_jobs boolean not null default false;
+
+create or replace function public.assign_job(p_job uuid, p_to uuid, p_note text default '') returns void
+language plpgsql security definer set search_path = public as $$
+declare j public.jobs; me uuid := auth.uid(); who text; r text;
+begin
+  if not public.is_active_member() then raise exception 'Not signed in' using errcode = '42501'; end if;
+  r := coalesce(public.my_role()::text, '');
+  if r not in ('master', 'manager') and not coalesce((select can_assign_jobs from public.profiles where id = me), false) then
+    raise exception 'You don''t have access to assign jobs. Ask a master admin to tick "Assigns jobs" for you in Team.' using errcode = '42501';
+  end if;
+  select * into j from public.jobs where id = p_job for update;
+  if not found or not public.can_see_job(j) then raise exception 'That job no longer exists'; end if;
+  if j.status in ('lodged', 'done') then raise exception 'This job is finished, so it can''t be reassigned'; end if;
+  if p_to is not null and not exists (select 1 from public.profiles where id = p_to and active) then raise exception 'Pick an active team member'; end if;
+  if p_to is not distinct from j.assignee_id then return; end if;
+  select full_name into who from public.profiles where id = me;
+  perform set_config('supertax.job_handover', 'on', true);
+  update public.jobs set assignee_id = p_to where id = p_job;
+  insert into public.job_activity (job_id, actor_id, kind, body)
+  values (p_job, me, 'comment', case when p_to is null then 'Job unassigned' else 'Job assigned to ' || coalesce((select full_name from public.profiles where id = p_to), 'a team member') end
+          || case when coalesce(trim(p_note), '') = '' then '' else ': ' || trim(p_note) end);
+end $$;
+revoke all on function public.assign_job(uuid, uuid, text) from public, anon;
+grant execute on function public.assign_job(uuid, uuid, text) to authenticated;

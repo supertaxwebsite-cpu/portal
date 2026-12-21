@@ -13,6 +13,8 @@ export interface Profile {
   can_see_workload?: boolean;
   /** Staff only: may choose the reviewer (anyone, including themselves) on their own jobs. */
   can_pick_reviewer?: boolean;
+  /** Staff: can give jobs to any team member (Assign button). */
+  can_assign_jobs?: boolean;
   gets_sign_reminders?: boolean;
   /** Staff only: may add new clients (default yes). Limited to their practices if they have any. */
   can_create_clients?: boolean;

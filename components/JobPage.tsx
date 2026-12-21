@@ -21,8 +21,8 @@ const initials = (n: string) => n.split(/\s+/).filter(Boolean).slice(0, 2).map((
 export const hm = (h: number) => { const m = Math.round(h * 60); return m < 60 ? `${m}m` : `${Math.floor(m / 60)}h${m % 60 ? ` ${m % 60}m` : ""}`; };
 
 export default function JobPage({ job, client, meId, team, canAnswerAll, canDelete, readOnly, supabase, personName, say, statusEl, hours, running, busy,
-  onStart, onStop, wasStarted, onBack, onEdit, onEditClient, onOpenClient, onNewClient, flag, related = 0, onApprove, onSendBack, onHandSign, onHandReview, onTakeSign, onRaised, onAnswered, onComplete, onSentForSign, onSigned, onReplied, onClientChanges, onClientSigned, onPayStep, onAudit, onPassed, onDone, canMarkSigned = false }: {
-  flag?: { q: number; rn: number; f: number }; related?: number; onApprove?: (j: Job) => void; onSendBack?: (j: Job) => void; onHandSign?: (j: Job) => void; onHandReview?: (j: Job) => void; onTakeSign?: (j: Job) => Promise<unknown>;
+  onStart, onStop, wasStarted, onBack, onEdit, onEditClient, onOpenClient, onNewClient, flag, related = 0, onApprove, onSendBack, onHandSign, onHandReview, onAssign, onTakeSign, onRaised, onAnswered, onComplete, onSentForSign, onSigned, onReplied, onClientChanges, onClientSigned, onPayStep, onAudit, onPassed, onDone, canMarkSigned = false }: {
+  flag?: { q: number; rn: number; f: number }; related?: number; onApprove?: (j: Job) => void; onSendBack?: (j: Job) => void; onHandSign?: (j: Job) => void; onHandReview?: (j: Job) => void; onAssign?: (j: Job) => void; onTakeSign?: (j: Job) => Promise<unknown>;
   onRaised?: (j: Job, kind: "internal" | "client") => void; onAnswered?: (j: Job, stillOpen: number) => void; onPassed?: () => void;
   /** Task flow: finish preparation (to review), sent to the client for signing, client signed, client replied to a query. */
   /** One-step jobs (ATO payment, ATO communication, Other): close the job, with an optional note of what was done. */
@@ -264,7 +264,7 @@ export default function JobPage({ job, client, meId, team, canAnswerAll, canDele
       <div className="jobhero">
         <div className="row" style={{ justifyContent: "space-between", alignItems: "flex-start" }}>
           <h1>{client?.name ?? "Deleted client"} <span>· {svcLabel(job.service)} {job.period}</span></h1>
-          <div className="row"><span className={`pill ${statusOf(job).cls}`}>{statusOf(job).label}</span>{!readOnly ? <button type="button" onClick={() => onEdit()}>✎ Edit job</button> : null}</div>
+          <div className="row"><span className={`pill ${statusOf(job).cls}`}>{statusOf(job).label}</span>{!readOnly && onAssign ? <button type="button" title="Give this job to a team member" onClick={() => onAssign(job)}>👤 Assign</button> : null}{!readOnly ? <button type="button" onClick={() => onEdit()}>✎ Edit job</button> : null}</div>
         </div>
         <div className="facts">
           <span>Practice <b>{practiceOf(client)}</b></span><span>Entity <b>{client?.entity ?? "—"}</b></span><span>{industryLabel(client?.entity)} <b>{client?.industry || <span className="note">not set</span>}</b></span>
