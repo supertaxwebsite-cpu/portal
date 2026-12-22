@@ -95,6 +95,7 @@ export default function WorkGate({ supabase, meId, isStaff, gate = isStaff, runn
     const { error } = await supabase.from("early_logouts").upsert({ user_id: meId, work_date: short.work_date, kind: sk, reason: sr.trim().slice(0, 500), hours: Number(Number(short.hours).toFixed(2)) });
     setBusy(false);
     if (error) { say(`Not saved: ${error.message}`, true); return; }
+    writeAck(short.work_date); // no second alert for the same day
     say("Thanks, the reason is saved");
     setSr(""); await load();
   }
