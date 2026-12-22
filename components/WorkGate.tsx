@@ -26,12 +26,18 @@ export default function WorkGate({ supabase, meId, isStaff, gate = isStaff, runn
   const [busy, setBusy] = useState(false);
   const [idle, setIdle] = useState(false);
   const snoozed = useRef(0);
+  // A day closed automatically at midnight under the hours, with no reason yet: asked before work starts.
+  const [short, setShort] = useState<{ work_date: string; hours: number; need: number } | null>(null);
+  const [sk, setSk] = useState<"early" | "half_day">("early");
+  const [sr, setSr] = useState("");
   const wasRunning = useRef<boolean | null>(null);
 
   const load = useCallback(async () => {
     const { data, error } = await supabase.from("attendance").select("id, clock_in").eq("user_id", meId).is("clock_out", null).order("clock_in", { ascending: false }).limit(1);
     if (error) { setShift(undefined); return; } // can't tell: don't lock anyone out
     setShift(((data as Shift[] | null) ?? [])[0] ?? null);
+    const sd = await supabase.rpc("my_short_day");
+    setShort(sd.error ? null : (((sd.data as { work_date: string; hours: number; need: number }[] | null) ?? [])[0] ?? null));
   }, [supabase, meId]);
 
   useEffect(() => {
@@ -72,6 +78,36 @@ export default function WorkGate({ supabase, meId, isStaff, gate = isStaff, runn
     writeStop(Date.now()); // the idle count starts from logging in
     say("Logged in. Have a good day!");
     await load();
+  }
+
+  async function giveReason() {
+    if (!short) return;
+    if (!sr.trim()) { say("Say why you left early", true); return; }
+    setBusy(true);
+    const { error } = await supabase.from("early_logouts").upsert({ user_id: meId, work_date: short.work_date, kind: sk, reason: sr.trim().slice(0, 500), hours: Number(Number(short.hours).toFixed(2)) });
+    setBusy(false);
+    if (error) { say(`Not saved: ${error.message}`, true); return; }
+    say("Thanks, the reason is saved");
+    setSr(""); await load();
+  }
+
+  if (gate && short && !onTimesheet) {
+    const h = Number(short.hours); const hh = Math.floor(h); const mm = Math.round((h - hh) * 60);
+    const day = new Date(`${short.work_date}T00:00:00`).toLocaleDateString("en-AU", { weekday: "long", day: "numeric", month: "short" });
+    return (
+      <div className="panel workgate">
+        <div className="wg-icon" aria-hidden>⚠️</div>
+        <h2>You didn&apos;t log out on {day}</h2>
+        <p>Your day was closed automatically at midnight with <b>{hh}h {String(mm).padStart(2, "0")}m</b> on the timesheet, under the {Number(short.need)} hours. Tell us why before you start work. Your team leader can see this.</p>
+        <div className="row" style={{ justifyContent: "center", gap: 16, margin: "6px 0 10px" }}>
+          <label className="row" style={{ gap: 6 }}><input type="radio" name="sd-kind" checked={sk === "early"} onChange={() => setSk("early")} /> Early leaving</label>
+          <label className="row" style={{ gap: 6 }}><input type="radio" name="sd-kind" checked={sk === "half_day"} onChange={() => setSk("half_day")} /> Half day</label>
+        </div>
+        <textarea aria-label="Reason" placeholder="Reason, e.g. doctor's appointment, left at 3 pm" value={sr} onChange={(e) => setSr(e.target.value)} style={{ width: "100%", maxWidth: 460, minHeight: 70 }} />
+        <div style={{ marginTop: 10 }}><button type="button" className="primary big" style={{ width: "auto" }} disabled={busy || !sr.trim()} onClick={giveReason}>{busy ? "Saving…" : "Save the reason"}</button></div>
+        <p className="note">Next time, use Log out on the Timesheet page. Under 8 hours, choose Early leaving or Half day there.</p>
+      </div>
+    );
   }
 
   if (gate && shift === null && !onTimesheet) {

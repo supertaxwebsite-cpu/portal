@@ -3823,3 +3823,91 @@ language sql stable security definer set search_path = public as $$
     or exists (select 1 from public.timesheet_entries e where e.job_id = j.id and e.user_id = auth.uid())
   );
 $$;
+-- Practice Desk: strict log-out rule.
+-- 1. Log out is refused by the database (not only on screen) while the day's timesheet is under
+--    8 hours (4 on approved half-day leave), unless Early leaving or Half day was chosen with a reason.
+--    Master admins are free to log out.
+-- 2. A day closed automatically at midnight with too few hours and no reason alerts the team leader
+--    ("Short day, no reason"), and the person gives the reason at their next log-in.
+-- Add-only. Safe to run more than once.
+
+create or replace function public.timesheet_need(p_user uuid, p_date date) returns numeric
+language sql stable security definer set search_path = public as $$
+  select case when exists (select 1 from public.leave_requests l where l.user_id = p_user and l.status = 'approved'
+                             and l.part <> 'full' and l.start_date <= p_date and l.end_date >= p_date) then 4 else 8 end::numeric;
+$$;
+
+create or replace function public.clock_out() returns public.attendance
+language plpgsql security definer set search_path = public as $$
+declare r public.attendance; hrs numeric; need numeric;
+begin
+  if not public.is_active_member() then raise exception 'Not signed in' using errcode = '42501'; end if;
+  select * into r from public.attendance where user_id = auth.uid() and clock_out is null order by clock_in desc limit 1;
+  if not found then raise exception 'You are not clocked in'; end if;
+  perform public.end_job_timer(auth.uid());
+  if not exists (select 1 from public.timesheet_entries where user_id = auth.uid() and work_date = r.work_date) then
+    raise exception 'Fill in your timesheet for % before you clock out', to_char(r.work_date, 'FMDD Mon YYYY');
+  end if;
+  if public.my_role() is distinct from 'master' then
+    select coalesce(sum(hours), 0) into hrs from public.timesheet_entries where user_id = auth.uid() and work_date = r.work_date;
+    need := public.timesheet_need(auth.uid(), r.work_date);
+    if hrs < need - 0.005 and not exists (select 1 from public.early_logouts e where e.user_id = auth.uid() and e.work_date = r.work_date) then
+      raise exception 'Your timesheet has %h %sm for %. Add up to % hours, or choose Early leaving or Half day with a reason, before you log out',
+        floor(hrs)::int, lpad((round((hrs - floor(hrs)) * 60))::int::text, 2, '0'), to_char(r.work_date, 'FMDD Mon YYYY'), need::int;
+    end if;
+  end if;
+  update public.attendance set clock_out = now() where id = r.id returning * into r;
+  return r;
+end $$;
+
+-- Short days: the reason still owed (closed automatically, under the hours, no Early leaving / Half day).
+create or replace function public.my_short_day() returns table (work_date date, hours numeric, need numeric)
+language sql stable security definer set search_path = public as $$
+  select a.work_date, coalesce((select sum(t.hours) from public.timesheet_entries t where t.user_id = a.user_id and t.work_date = a.work_date), 0),
+         public.timesheet_need(a.user_id, a.work_date)
+  from public.attendance a
+  where a.user_id = auth.uid() and a.auto_closed and a.work_date >= date '2026-12-22'
+    and public.my_role() is distinct from 'master'
+    and not exists (select 1 from public.early_logouts e where e.user_id = a.user_id and e.work_date = a.work_date)
+    and coalesce((select sum(t.hours) from public.timesheet_entries t where t.user_id = a.user_id and t.work_date = a.work_date), 0)
+        < public.timesheet_need(a.user_id, a.work_date) - 0.005
+  order by a.work_date desc limit 1;
+$$;
+revoke all on function public.my_short_day() from public, anon;
+grant execute on function public.my_short_day() to authenticated;
+
+alter table public.notifications drop constraint if exists notifications_kind_check;
+alter table public.notifications add constraint notifications_kind_check check (kind = any (array[
+  'job_assigned', 'internal_query', 'query_answered', 'review', 'meeting', 'review_approved', 'review_returned', 'sign_reminder',
+  'client_query_reminder', 'sign_handover', 'review_note', 'review_fixed', 'leave_request', 'leave_decided', 'leave_cancelled',
+  'client_email', 'late_start', 'late_request', 'late_decided', 'short_day']));
+
+-- Alert the team leader (or the master admins when there is none) when a short day is closed at midnight.
+create or replace function public.attendance_short_day_alert() returns trigger
+language plpgsql security definer set search_path = public as $$
+declare p public.profiles; hrs numeric; need numeric;
+begin
+  if not new.auto_closed or coalesce(old.auto_closed, false) then return new; end if;
+  select * into p from public.profiles where id = new.user_id;
+  if not found or p.role = 'master' then return new; end if;
+  if exists (select 1 from public.early_logouts e where e.user_id = new.user_id and e.work_date = new.work_date) then return new; end if;
+  if exists (select 1 from public.leave_requests l where l.user_id = new.user_id and l.status = 'approved' and l.part = 'full'
+             and l.start_date <= new.work_date and l.end_date >= new.work_date) then return new; end if;
+  select coalesce(sum(hours), 0) into hrs from public.timesheet_entries where user_id = new.user_id and work_date = new.work_date;
+  need := public.timesheet_need(new.user_id, new.work_date);
+  if hrs >= need - 0.005 then return new; end if;
+  insert into public.notifications (user_id, actor_id, kind, service, body)
+  select x.id, new.user_id, 'short_day', new.work_date::text,
+         p.full_name || ' · ' || to_char(new.work_date, 'FMDD Mon') || ': ' || floor(hrs)::int || 'h ' || lpad((round((hrs - floor(hrs)) * 60))::int::text, 2, '0')
+         || 'm on the timesheet, not logged out and no reason given'
+  from public.profiles x
+  where x.active and (x.id = p.reports_to or (p.reports_to is null and x.role = 'master'));
+  return new;
+end $$;
+drop trigger if exists attendance_short_day on public.attendance;
+create trigger attendance_short_day after update of auto_closed on public.attendance
+  for each row execute function public.attendance_short_day_alert();
+
+-- A reason is always needed for Early leaving or Half day.
+alter table public.early_logouts drop constraint if exists early_logouts_reason_needed;
+alter table public.early_logouts add constraint early_logouts_reason_needed check (length(trim(coalesce(reason, ''))) > 0) not valid;

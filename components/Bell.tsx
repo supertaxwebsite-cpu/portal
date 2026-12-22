@@ -5,7 +5,7 @@ import { svcLabel } from "@/lib/domain";
 
 type SB = ReturnType<typeof createClient>;
 export interface Notice {
-  id: string; user_id: string; actor_id: string | null; kind: "job_assigned" | "internal_query" | "query_answered" | "review" | "meeting" | "review_approved" | "review_returned" | "sign_reminder" | "client_query_reminder" | "sign_handover" | "review_note" | "review_fixed" | "leave_request" | "leave_decided" | "leave_cancelled" | "client_email" | "late_start" | "late_request" | "late_decided";
+  id: string; user_id: string; actor_id: string | null; kind: "job_assigned" | "internal_query" | "query_answered" | "review" | "meeting" | "review_approved" | "review_returned" | "sign_reminder" | "client_query_reminder" | "sign_handover" | "review_note" | "review_fixed" | "leave_request" | "leave_decided" | "leave_cancelled" | "client_email" | "late_start" | "short_day" | "late_request" | "late_decided";
   job_id: string | null; meeting_id: string | null; service: string; body: string; read_at: string | null; created_at: string;
 }
 
@@ -28,6 +28,7 @@ const WHAT: Record<Notice["kind"], string> = {
   client_email: "the client replied to your email. Open the job to read it",
 
   late_start: "logged in late again (3 or more late starts this month)",
+  short_day: "left without logging out, under the hours",
   late_request: "was late more than 4 times this month and asks for approval",
   late_decided: "decided on your late arrival",
 };
@@ -128,7 +129,7 @@ export default function Bell({ supabase, meId, personName, onOpen }: {
                 <button onClick={() => { markRead([n.id]); setOpen(false); onOpen(n); }}>
                   {zoho(n) ? <span className="who"><b>Zoho Sign</b> the client signed. The job is now in Ready to lodge</span>
                     : <span className="who"><b>{n.actor_id ? personName(n.actor_id) || "Someone" : n.kind === "client_email" ? "Client email" : "Practice Desk"}</b> {fyi(n) ? "found and fixed a mistake on your job (nothing to do)" : WHAT[n.kind] ?? "sent you something"}</span>}
-                  <span className="what">{n.kind === "meeting" || n.kind === "late_request" || n.kind === "late_decided" ? n.body : zoho(n) ? (n.body ?? "").replace(/^Signed in Zoho Sign:\s*/, "").replace(/\.\s*Ready to lodge$/, "") : [svcLabel(n.service), fyi(n) ? (n.body ?? "").replace(/^Already fixed · /, "") : n.body].filter(Boolean).join(" · ")}</span>
+                  <span className="what">{n.kind === "meeting" || n.kind === "late_request" || n.kind === "late_decided" || n.kind === "short_day" ? n.body : zoho(n) ? (n.body ?? "").replace(/^Signed in Zoho Sign:\s*/, "").replace(/\.\s*Ready to lodge$/, "") : [svcLabel(n.service), fyi(n) ? (n.body ?? "").replace(/^Already fixed · /, "") : n.body].filter(Boolean).join(" · ")}</span>
                   <span className="when">{ago(n.created_at)}</span>
                 </button>
                 {n.kind === "late_request" && !n.read_at && n.actor_id && /^\d{4}-\d{2}-\d{2}$/.test(n.service) ? <div className="row bellact">
