@@ -101,18 +101,18 @@ export default function WorkGate({ supabase, meId, isStaff, gate = isStaff, runn
 
   if (gate && short && !onTimesheet) {
     const h = Number(short.hours); const hh = Math.floor(h); const mm = Math.round((h - hh) * 60);
-    const day = new Date(`${short.work_date}T00:00:00`).toLocaleDateString("en-AU", { weekday: "long", day: "numeric", month: "short" });
+    const day = new Date(`${short.work_date}T00:00:00`).toLocaleDateString("en-AU", { weekday: "short", day: "numeric", month: "short" });
     return (
       <div className="panel workgate redalert">
         <div className="wg-icon" aria-hidden>⚠️</div>
-        <h2>🔴 You didn&apos;t log out on {day}</h2>
-        <p>Your day was closed automatically at midnight with <b>{hh}h {String(mm).padStart(2, "0")}m</b> on the timesheet, under the {Number(short.need)} hours. Tell us why before you start work. Your team leader can see this.</p>
+        <h2>You didn&apos;t log out on {day}</h2>
+        <p>Your timesheet was <b>{hh}h {String(mm).padStart(2, "0")}m</b> of {Number(short.need)}h. Tell us why before you start work today.</p>
         <div className="row" style={{ justifyContent: "center", gap: 16, margin: "6px 0 10px" }}>
           <label className="row" style={{ gap: 6 }}><input type="radio" name="sd-kind" checked={sk === "early"} onChange={() => setSk("early")} /> Early leaving</label>
           <label className="row" style={{ gap: 6 }}><input type="radio" name="sd-kind" checked={sk === "half_day"} onChange={() => setSk("half_day")} /> Half day</label>
         </div>
         <textarea aria-label="Reason" placeholder="Reason, e.g. doctor's appointment, left at 3 pm" value={sr} onChange={(e) => setSr(e.target.value)} style={{ width: "100%", maxWidth: 460, minHeight: 70 }} />
-        <div style={{ marginTop: 10 }}><button type="button" className="primary big" style={{ width: "auto" }} disabled={busy || !sr.trim()} onClick={giveReason}>{busy ? "Saving…" : "Save the reason"}</button></div>
+        <div style={{ marginTop: 10 }}><button type="button" className="primary big" style={{ width: "auto" }} disabled={busy || !sr.trim()} onClick={giveReason}>{busy ? "Saving…" : "Save and start work"}</button></div>
         <p className="note">Next time, use Log out on the Timesheet page. Under 8 hours, choose Early leaving or Half day there.</p>
       </div>
     );
@@ -120,13 +120,12 @@ export default function WorkGate({ supabase, meId, isStaff, gate = isStaff, runn
 
   // Forgot to log out, but the timesheet had the hours (or the reason is already given): acknowledge only.
   if (gate && missed && !onTimesheet) {
-    const day = new Date(`${missed}T00:00:00`).toLocaleDateString("en-AU", { weekday: "long", day: "numeric", month: "short" });
+    const day = new Date(`${missed}T00:00:00`).toLocaleDateString("en-AU", { weekday: "short", day: "numeric", month: "short" });
     return (
       <div className="panel workgate redalert">
         <div className="wg-icon" aria-hidden>⚠️</div>
-        <h2>🔴 You didn&apos;t log out on {day}</h2>
-        <p>Your day was closed automatically at midnight, so your log-out time is missing. Your team leader can see this as <b>Auto logged out</b>.</p>
-        <p>At the end of each day, go to the Timesheet page and press <b>Log out for the day</b>.</p>
+        <h2>You didn&apos;t log out on {day}</h2>
+        <p>Your day was closed automatically at midnight. Your timesheet had the hours, so no reason is needed. Please remember to log out at the end of each day.</p>
         <button type="button" className="primary big" style={{ width: "auto" }} onClick={() => { writeAck(missed); setMissed(null); }}>OK, I understand</button>
       </div>
     );
