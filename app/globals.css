@@ -1095,3 +1095,7 @@ tr.tsrunning td{background:var(--ok-soft)}.tchip.run{border-color:var(--ok);colo
   nav.tabs a{padding:7px 10px}
 }
 @media (min-width:760px) and (max-width:1380px){header.top .brand small{display:none}}
+
+/* Red alert at log-in: missed log-out the day before */
+.workgate.redalert{border:2px solid #d92d20;background:#fff5f4}
+.workgate.redalert h2{color:#b42318}
