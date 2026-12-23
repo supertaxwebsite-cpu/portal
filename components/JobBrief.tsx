@@ -63,6 +63,18 @@ export default function JobBrief({ job, clientName, clientPractice, showInfo, me
   const cqPractice = clientQueryAllowed({ practice: clientPractice });
   const [cqManual, setCqManual] = useState(false); // client query asked outside the portal (phone, WhatsApp, own email)
   const [passTo, setPassTo] = useState<Record<string, string>>({});
+  // Master admins and team leaders can close an open query without waiting for the reply.
+  const [closing, setClosing] = useState<Record<string, string | undefined>>({});
+  async function closeQuery(q: Query) {
+    setBusy(true);
+    const { error } = await supabase.rpc("close_job_query", { p_query: q.id, p_note: (closing[q.id] ?? "").trim() });
+    setBusy(false);
+    if (error) { say(/close_job_query/.test(error.message) ? "Run database-update-close-query.sql in Supabase first." : `Not closed: ${error.message}`, true); return; }
+    const stillOpen = questions.filter((x) => x.id !== q.id && !x.answered_at && !replies.some((r) => r.parent_id === x.id)).length;
+    onAnswered?.(job, stillOpen);
+    say(`Query closed. ${[personName(q.author_id), personName(q.to_id)].filter(Boolean).join(" and ")} ${q.to_id && q.author_id ? "are" : "is"} told`);
+    setClosing({ ...closing, [q.id]: undefined }); await load();
+  }
   // Client query by email: who it goes to, subject and message (CC info@ and the signature are added by the server).
   const [mail, setMail] = useState<{ ready: boolean | null; to: string; subject: string; body: string; touched: boolean }>({ ready: null, to: "", subject: "", body: "", touched: false });
   const [inbound, setInbound] = useState<{ id: string; from_addr: string | null; subject: string; body: string; files: string[]; created_at: string }[]>([]);
@@ -311,7 +323,11 @@ export default function JobBrief({ job, clientName, clientPractice, showInfo, me
                         if (error) { say(/forward_internal_query/.test(error.message) ? "Run database-update-pass-query.sql in Supabase first." : `Not passed on: ${error.message}`, true); return; }
                         if (timer?.runningHere) await timer.stop();
                         say(`Passed to ${personName(to)}. It's off your My jobs and in theirs`); setPassTo({ ...passTo, [q.id]: "" }); await load(); onPassed?.(); }}>Pass it on</button></div> : null}
-                  </div> : <div className="note qwait">Waiting for {personName(q.to_id) || "a manager"} to respond.</div>}</div>);
+                  </div> : <div className="note qwait">Waiting for {personName(q.to_id) || "a manager"} to respond.
+                    {canAnswerAll && !readOnly && !q.answered_at ? closing[q.id] === undefined
+                      ? <div style={{ marginTop: 8 }}><button type="button" disabled={busy} title="Close this query without waiting for a reply" onClick={() => setClosing({ ...closing, [q.id]: "" })}>✓ Close query</button></div>
+                      : <div className="qreply" style={{ marginTop: 8 }}><textarea aria-label="Closing note" placeholder="Closing note (optional), e.g. Sorted on a call with Meenal" value={closing[q.id] ?? ""} onChange={(e) => setClosing({ ...closing, [q.id]: e.target.value })} />
+                        <div className="row"><span style={{ flex: 1 }} /><button type="button" onClick={() => setClosing({ ...closing, [q.id]: undefined })}>Cancel</button><button type="button" className="primary" disabled={busy} onClick={() => closeQuery(q)}>Close query</button></div></div> : null}</div>}</div>);
 
   if (tasks) {
     // Preparation in the order it happened: Initial review, then each query, then a Processing step after each answer.

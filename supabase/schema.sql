@@ -3911,3 +3911,35 @@ create trigger attendance_short_day after update of auto_closed on public.attend
 -- A reason is always needed for Early leaving or Half day.
 alter table public.early_logouts drop constraint if exists early_logouts_reason_needed;
 alter table public.early_logouts add constraint early_logouts_reason_needed check (length(trim(coalesce(reason, ''))) > 0) not valid;
+-- Practice Desk: master admins and team leaders can close an open internal query without waiting
+-- for a reply. A closing note is saved as the reply; the person who asked and the person it was
+-- sent to are both told. Add-only. Safe to run more than once.
+create or replace function public.close_job_query(p_query uuid, p_note text default '') returns void
+language plpgsql security definer set search_path = public as $$
+declare q public.job_queries; j public.jobs; me uuid := auth.uid(); who text; label text;
+begin
+  if not public.is_active_member() then raise exception 'Not signed in' using errcode = '42501'; end if;
+  if coalesce(public.my_role()::text, '') not in ('master', 'manager') then
+    raise exception 'Only a master admin or a team leader can close a query' using errcode = '42501';
+  end if;
+  select * into q from public.job_queries where id = p_query and parent_id is null for update;
+  if not found then raise exception 'That query no longer exists'; end if;
+  if q.answered_at is not null then raise exception 'This query is already closed'; end if;
+  select * into j from public.jobs where id = q.job_id;
+  if not public.can_see_job(j) then raise exception 'That query no longer exists'; end if;
+  select full_name into who from public.profiles where id = me;
+  -- The closing note goes in as the reply: the query trigger marks it answered, tells the asker,
+  -- moves the job back to In progress once no query is open, and records it in the history.
+  insert into public.job_queries (job_id, parent_id, author_id, body)
+  values (q.job_id, q.id, me, 'Closed by ' || coalesce(who, 'a manager')
+          || case when coalesce(trim(p_note), '') = '' then '' else ': ' || trim(p_note) end);
+  -- Also tell the person it was sent to (the asker is told by the trigger).
+  if q.to_id is not null and q.to_id <> me and q.to_id is distinct from q.author_id then
+    select coalesce(c.name, '') || ' · ' || j.period into label from public.clients c where c.id = j.client_id;
+    insert into public.notifications (user_id, actor_id, kind, job_id, service, body)
+    values (q.to_id, me, 'query_answered', q.job_id, j.service, coalesce(label, '') || ': query closed by ' || coalesce(who, 'a manager')
+            || case when coalesce(trim(p_note), '') = '' then '' else ' (' || left(trim(p_note), 120) || ')' end);
+  end if;
+end $$;
+revoke all on function public.close_job_query(uuid, text) from public, anon;
+grant execute on function public.close_job_query(uuid, text) to authenticated;
