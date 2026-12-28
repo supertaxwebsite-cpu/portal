@@ -3981,3 +3981,18 @@ end $$;
 drop trigger if exists jobs_skip_inactive_client on public.jobs;
 create trigger jobs_skip_inactive_client before insert on public.jobs
   for each row execute function public.skip_jobs_for_inactive_client();
+-- Practice Desk: no reminders for jobs of inactive clients (signing and client-query reminders).
+-- Their jobs are not changed, so everything comes back if the client is made active again.
+-- Run after database-update-inactive-clients.sql. Safe to run more than once.
+create or replace function public.skip_notices_for_inactive_client() returns trigger
+language plpgsql security definer set search_path = public as $$
+begin
+  if new.job_id is not null and new.kind in ('sign_reminder', 'client_query_reminder')
+     and exists (select 1 from public.jobs j join public.clients c on c.id = j.client_id where j.id = new.job_id and not c.active) then
+    return null;
+  end if;
+  return new;
+end $$;
+drop trigger if exists notifications_skip_inactive_client on public.notifications;
+create trigger notifications_skip_inactive_client before insert on public.notifications
+  for each row execute function public.skip_notices_for_inactive_client();
