@@ -3943,3 +3943,41 @@ begin
 end $$;
 revoke all on function public.close_job_query(uuid, text) from public, anon;
 grant execute on function public.close_job_query(uuid, text) to authenticated;
+-- Practice Desk: mark a client Inactive when they leave. Nothing is deleted; they can be made active again.
+-- Inactive clients get no new jobs (automatic BAS, IAS and payroll jobs stop). Only master admins and
+-- team leaders can change it. Add-only. Safe to run more than once.
+alter table public.clients add column if not exists active boolean not null default true;
+alter table public.clients add column if not exists inactive_since date;
+
+-- Only master admins and team leaders can mark a client inactive or active again.
+create or replace function public.guard_client_active() returns trigger
+language plpgsql security definer set search_path = public as $$
+begin
+  if new.active is distinct from old.active then
+    if auth.uid() is not null and coalesce(public.my_role()::text, '') not in ('master', 'manager') then
+      raise exception 'Only a master admin or a team leader can mark a client inactive or active' using errcode = '42501';
+    end if;
+    new.inactive_since := case when new.active then null else (now() at time zone 'Australia/Sydney')::date end;
+  end if;
+  return new;
+end $$;
+drop trigger if exists clients_guard_active on public.clients;
+create trigger clients_guard_active before update of active on public.clients
+  for each row execute function public.guard_client_active();
+
+-- No new jobs for an inactive client: the automatic job runs skip them quietly,
+-- and a person adding one by hand is told to make the client active first.
+create or replace function public.skip_jobs_for_inactive_client() returns trigger
+language plpgsql security definer set search_path = public as $$
+begin
+  if exists (select 1 from public.clients c where c.id = new.client_id and not c.active) then
+    if current_user = 'authenticated' then
+      raise exception 'This client is inactive. Make them active again before adding a job.' using errcode = '42501';
+    end if;
+    return null;
+  end if;
+  return new;
+end $$;
+drop trigger if exists jobs_skip_inactive_client on public.jobs;
+create trigger jobs_skip_inactive_client before insert on public.jobs
+  for each row execute function public.skip_jobs_for_inactive_client();

@@ -54,6 +54,9 @@ export interface Person {
 }
 
 export interface Client {
+  /** false: the client has left. Kept with its history, hidden from the list and from new work. */
+  active?: boolean;
+  inactive_since?: string | null;
   id: string;
   name: string;
   /** Which practice the client belongs to (Supertax, Titantax, Workpaper, Monarch Accounting). */

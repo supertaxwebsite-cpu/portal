@@ -151,6 +151,7 @@ export default function Workspace({ me, viewer, onViewAs }: {
   const [cservice, setCservice] = useState("");
   const [centity, setCentity] = useState<string[]>([]);
   const [cpractice, setCpractice] = useState("");
+  const [cactive, setCactive] = useState<"active" | "inactive" | "all">("active");
   const [cquick, setCquick] = useState("");
   const [teamFilter, setTeamFilter] = useState(""); // quick filter on Clients: overdue, waiting, related, nojobs
   // Filters and sort on the Jobs and Clients lists are remembered on this computer
@@ -975,7 +976,7 @@ export default function Workspace({ me, viewer, onViewAs }: {
   function ClientsView() {
     const q = cq.trim().toLowerCase();
     const qd = q.replace(/\s+/g, "");
-    const list = clients.filter((c) => (!cpractice || practiceOf(c) === cpractice) && (!cservice || c.services.includes(cservice)) && (!centity.length || centity.includes(c.entity))
+    const list = clients.filter((c) => (cactive === "all" || (cactive === "inactive" ? c.active === false : c.active !== false)) && (!cpractice || practiceOf(c) === cpractice) && (!cservice || c.services.includes(cservice)) && (!centity.length || centity.includes(c.entity))
       && (!q || [c.name, c.abn, c.contact, c.email, c.phone, c.address ?? ""].join(" ").toLowerCase().includes(q) || (qd.length >= 4 && /^\d+$/.test(qd) && [c.abn, c.phone].join(" ").replace(/\s+/g, "").includes(qd))));
     const show = (id: string) => ccols.includes(id);
     const filtered = !!(q || cpractice || cservice || centity.length);
@@ -1007,13 +1008,14 @@ export default function Workspace({ me, viewer, onViewAs }: {
         <div className="quickpills">{QUICK.map(([k, l, f]) => { const n = base.filter(f).length; return <button key={k || "all"} type="button" className={cquick === k ? "on" : undefined} onClick={() => setCquick(k)}>{l} <i className={k === "overdue" && n ? "hot" : undefined}>{n.toLocaleString()}</i></button>; })}</div>
         <div className="toolbar">
           <input type="search" id="cq" placeholder="Search name, ABN, contact, email, phone or address" aria-label="Search clients" value={cq} onChange={(e) => setCq(e.target.value)} />
+          <select id="cactive" aria-label="Active or inactive" value={cactive} onChange={(e) => setCactive(e.target.value as "active" | "inactive" | "all")}><option value="active">Active clients</option><option value="inactive">Inactive clients ({clients.filter((c) => c.active === false).length})</option><option value="all">Active and inactive</option></select>
           <select id="cpractice" aria-label="Practice" value={cpractice} onChange={(e) => setCpractice(e.target.value)}><option value="">All practices</option>{myPractices.map((p) => <option key={p} value={p}>{p}</option>)}</select>
           <select id="cservice" aria-label="Service" value={cservice} onChange={(e) => setCservice(e.target.value)}><option value="">Any service</option>{SERVICES.map((s) => <option key={s.id} value={s.id}>{s.label}</option>)}</select>
         <details className="colpick"><summary>Columns</summary><div className="colmenu">
             {CLIENT_COLS.map((col) => <label key={col.id}><input type="checkbox" checked={show(col.id)} onChange={(e) => setCcols(e.target.checked ? CLIENT_COLS.map((x) => x.id).filter((x) => x === col.id || ccols.includes(x)) : ccols.filter((x) => x !== col.id))} /> {col.label}</label>)}
             <button type="button" className="link" onClick={() => setCcols(DEFAULT_CLIENT_COLS)}>Reset to default</button>
           </div></details>
-          {filtered || cquick ? <button onClick={() => { setCq(""); setCpractice(""); setCservice(""); setCentity([]); setCquick(""); }}>Clear</button> : null}
+          {filtered || cquick || cactive !== "active" ? <button onClick={() => { setCactive("active"); setCq(""); setCpractice(""); setCservice(""); setCentity([]); setCquick(""); }}>Clear</button> : null}
           <span className="clientcount"><strong>{list.length.toLocaleString()}</strong> {filtered ? `of ${clients.length.toLocaleString()} ` : ""}client{list.length === 1 ? "" : "s"}</span>
         </div>
         <div className="toolbar entity-filter" role="group" aria-label="Show entity types" style={{ borderRadius: 0, borderTop: "1px solid var(--line)", gap: 6 }}>
@@ -1027,7 +1029,7 @@ export default function Workspace({ me, viewer, onViewAs }: {
             <>
               <table className="clienttable"><thead><tr><th>Client</th>{CLIENT_COLS.filter((col) => show(col.id)).map((col) => <th key={col.id} style={col.id === "open" ? { textAlign: "right" } : undefined}>{col.label}</th>)}<th>Next due</th><th></th></tr></thead>
                 <tbody>{shownC.map((c) => { const oj = openBy.get(c.id) ?? []; const od = oj.filter((j) => j.due_date && daysFrom(j.due_date) < 0).length; return (
-                  <tr key={c.id}><td className="client"><button className="link clip" style={{ color: "var(--fg)", fontWeight: 700 }} title={c.name} onClick={() => openClient(c.id)}>{c.name}</button>{linkCount.get(c.id) ? <span className="linkmark" title={`Linked to ${linkCount.get(c.id)} related client${linkCount.get(c.id) === 1 ? "" : "s"}`}>🔗 {linkCount.get(c.id)}</span> : null}<div className="note clip">{c.entity}{c.abn ? ` · ABN ${c.abn}` : ""}</div></td>
+                  <tr key={c.id}><td className="client"><button className="link clip" style={{ color: "var(--fg)", fontWeight: 700 }} title={c.name} onClick={() => openClient(c.id)}>{c.name}</button>{c.active === false ? <span className="pill" title={c.inactive_since ? `Inactive since ${fmtDate(c.inactive_since)}` : "Inactive"}>Inactive</span> : null}{linkCount.get(c.id) ? <span className="linkmark" title={`Linked to ${linkCount.get(c.id)} related client${linkCount.get(c.id) === 1 ? "" : "s"}`}>🔗 {linkCount.get(c.id)}</span> : null}<div className="note clip">{c.entity}{c.abn ? ` · ABN ${c.abn}` : ""}</div></td>
                     {show("practice") ? <td>{practiceOf(c)}</td> : null}
                     {show("entity") ? <td>{c.entity}</td> : null}
                     {show("abn") ? <td className="mono nowrap">{c.abn}</td> : null}
@@ -1081,13 +1083,16 @@ export default function Workspace({ me, viewer, onViewAs }: {
       <>
         <div className="crumb"><button type="button" className="link" onClick={() => setClientId(null)}>← Clients</button> / Client page</div>
         <div className="jobhero">
-          <h1>{c.name} <span>· {c.entity}</span></h1>
+          <h1>{c.name} <span>· {c.entity}</span>{c.active === false ? <> <span className="pill warn" style={{ fontSize: 13, verticalAlign: "middle" }}>Inactive{c.inactive_since ? ` since ${fmtDate(c.inactive_since)}` : ""}</span></> : null}</h1>
           <div className="facts">
             {c.abn ? <span>ABN <b className="mono">{c.abn}</b></span> : null}<span>Practice <b>{practiceOf(c)}</b></span><span>Manager <b>{personName(c.manager_id) || "—"}</b></span>
             {c.contact ? <span>Contact <b>{c.contact}</b></span> : null}{c.phone ? <span>📞 <b>{c.phone}</b></span> : null}{c.email ? <span>✉ <b><a href={`mailto:${c.email}`}>{c.email}</a></b></span> : null}
           </div>
           {c.services.length ? <div className="row" style={{ marginTop: 10 }}>{c.services.map((sv) => <span key={sv} className="chip">{svcLabel(sv)}{freq(sv)}</span>)}</div> : null}
-          <div className="row" style={{ marginTop: 12 }}><button onClick={() => setModal({ kind: "client", client: c })}>✎ Edit client</button>{canNewJob ? <button className="primary" onClick={() => setModal({ kind: "job", clientId: c.id })}>+ New job for this client</button> : null}</div>
+          <div className="row" style={{ marginTop: 12 }}><button onClick={() => setModal({ kind: "client", client: c })}>✎ Edit client</button>{canNewJob && c.active !== false ? <button className="primary" onClick={() => setModal({ kind: "job", clientId: c.id })}>+ New job for this client</button> : null}
+            {canManage ? <button type="button" onClick={() => setModal(c.active === false
+              ? { kind: "confirm", title: `Make ${c.name} active again?`, text: "They go back in the client list and can get new jobs. Automatic jobs (BAS, IAS, payroll) start again from the next period.", yes: "Make active", run: () => save(() => supabase.from("clients").update({ active: true }).eq("id", c.id), `${c.name} is active again`) }
+              : { kind: "confirm", title: `Mark ${c.name} inactive?`, text: `Use this when the client has left. Nothing is deleted and you can make them active again any time. They're hidden from the client list, can't get new jobs, and automatic jobs (BAS, IAS, payroll) stop.${openJ.length ? ` They still have ${openJ.length} open job${openJ.length === 1 ? "" : "s"}: ${openJ.length === 1 ? "it stays" : "these stay"} open, so finish or close ${openJ.length === 1 ? "it" : "them"} as usual.` : ""}`, yes: "Mark inactive", run: () => save(() => supabase.from("clients").update({ active: false }).eq("id", c.id), `${c.name} is now inactive`) })}>{c.active === false ? "↺ Make active" : "Mark inactive"}</button> : null}</div>
           <div className="counts">
             <button type="button" className="count" onClick={() => go2("cl-work")}>Open jobs <i className="blue">{openJ.length}</i></button>
             <button type="button" className="count" onClick={() => go2("cl-work")}>Overdue <i className={od ? "red" : ""}>{od}</i></button>
@@ -1314,7 +1319,7 @@ export default function Workspace({ me, viewer, onViewAs }: {
           return true;
         }} /> : null}
       </WorkGate>
-      {modal?.kind === "job" ? <JobModal key={modal.job?.id ?? "new"} job={modal.job} services={jobSvcs} entities={myEntities} teamOnly={me.role === "manager" ? myTeamIds : undefined} practicesOf={(id) => profiles.find((x) => x.id === id)?.practices ?? []} practices={myPractices} canCreateClient={canCreateClient} initialTab={modal.tab} presetClient={modal.clientId} presetService={modal.service} isStaff={me.role === "staff"} leaderId={me.reports_to ?? null} statusLocked={!!modal.job && ((!isMaster && staffNotStarted(modal.job)) || staffSubmitted(modal.job))} statusLockMsg={modal.job && staffSubmitted(modal.job) ? SUBMITTED_LOCK_MSG : undefined} onOpenClient={(id) => { close(); openClient(id); }} clients={clients} team={team} canDelete={canDelete} canDeleteJob={isMaster} locked={!!modal.job && !canManage} readOnly={!!modal.job && !isOpen(modal.job.status) && !isMaster} meId={me.id} meName={me.full_name} signCol={jobs.length > 0 && "needs_signature" in jobs[0]} canPickReviewer={me.role === "staff" && !!me.can_pick_reviewer} onNewClient={() => setModal({ kind: "client" })} onQuery={(j) => setModal({ kind: "query", job: j, mode: "send" })} onRaised={queryRaised} onAnswered={queryAnswered} onHandSign={(j) => setModal({ kind: "handsign", job: j })} canHandSign={(j) => canManage || (j.sign_owner ?? j.reviewer_id ?? j.assignee_id) === me.id} supabase={supabase} save={save} onClose={close} confirm={(m) => setModal({ kind: "confirm", ...m })} personName={personName} say={say} /> : null}
+      {modal?.kind === "job" ? <JobModal key={modal.job?.id ?? "new"} job={modal.job} services={jobSvcs} entities={myEntities} teamOnly={me.role === "manager" ? myTeamIds : undefined} practicesOf={(id) => profiles.find((x) => x.id === id)?.practices ?? []} practices={myPractices} canCreateClient={canCreateClient} initialTab={modal.tab} presetClient={modal.clientId} presetService={modal.service} isStaff={me.role === "staff"} leaderId={me.reports_to ?? null} statusLocked={!!modal.job && ((!isMaster && staffNotStarted(modal.job)) || staffSubmitted(modal.job))} statusLockMsg={modal.job && staffSubmitted(modal.job) ? SUBMITTED_LOCK_MSG : undefined} onOpenClient={(id) => { close(); openClient(id); }} clients={modal.job ? clients : clients.filter((c) => c.active !== false)} team={team} canDelete={canDelete} canDeleteJob={isMaster} locked={!!modal.job && !canManage} readOnly={!!modal.job && !isOpen(modal.job.status) && !isMaster} meId={me.id} meName={me.full_name} signCol={jobs.length > 0 && "needs_signature" in jobs[0]} canPickReviewer={me.role === "staff" && !!me.can_pick_reviewer} onNewClient={() => setModal({ kind: "client" })} onQuery={(j) => setModal({ kind: "query", job: j, mode: "send" })} onRaised={queryRaised} onAnswered={queryAnswered} onHandSign={(j) => setModal({ kind: "handsign", job: j })} canHandSign={(j) => canManage || (j.sign_owner ?? j.reviewer_id ?? j.assignee_id) === me.id} supabase={supabase} save={save} onClose={close} confirm={(m) => setModal({ kind: "confirm", ...m })} personName={personName} say={say} /> : null}
       {modal?.kind === "bulk" ? <BulkModal services={jobSvcs} clients={clients} team={me.role === "staff" ? team.filter((p) => p.id === me.id) : team} jobs={jobs} personName={personName} supabase={supabase} save={save} onClose={close} say={say} /> : null}
       {modal?.kind === "client" ? <ClientModal client={modal.client} entities={myEntities} practices={myPractices} clients={clients} team={team} canDelete={isMaster} jobs={jobs} supabase={supabase} save={save} onClose={close} confirm={(m) => setModal({ kind: "confirm", ...m })} onDeleted={() => setClientId(null)} /> : null}
       {modal?.kind === "import" && canManage ? <ImportModal clients={clients} people={people} supabase={supabase} onDone={(n) => { load(); say(`${n} client${n === 1 ? "" : "s"} imported`); close(); }} onClose={close} say={say} /> : null}
