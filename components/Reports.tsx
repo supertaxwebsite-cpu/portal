@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import type { Client, Job } from "@/lib/types";
 import { SERVICES, fmtDate, isOpen, isSigned, statusOf, svcLabel } from "@/lib/domain";
 
@@ -44,6 +44,33 @@ function csv(name: string, rows: unknown[][]) {
   const a = document.createElement("a"); a.href = URL.createObjectURL(blob); a.download = `${name}-${today()}.csv`; a.click(); URL.revokeObjectURL(a.href);
 }
 
+type Opt = { v: string; l: string };
+/** A filter that takes several ticks. Nothing ticked means "all". */
+function MultiPick({ label, all, opts, value, onChange }: { label: string; all: string; opts: Opt[]; value: string[]; onChange: (v: string[]) => void }) {
+  const [openPop, setOpenPop] = useState(false);
+  const ref = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (!openPop) return;
+    const off = (e: MouseEvent) => { if (ref.current && !ref.current.contains(e.target as Node)) setOpenPop(false); };
+    document.addEventListener("mousedown", off); return () => document.removeEventListener("mousedown", off);
+  }, [openPop]);
+  const names = opts.filter((o) => value.includes(o.v)).map((o) => o.l);
+  const text = !names.length ? all : names.length <= 2 ? names.join(", ") : `${names.length} ${label.toLowerCase()}s`;
+  const flip = (v: string) => onChange(value.includes(v) ? value.filter((x) => x !== v) : [...value, v]);
+  return <div className="mpick" ref={ref}>
+    <button type="button" aria-label={label} className={value.length ? "on" : ""} onClick={() => setOpenPop(!openPop)}>{text} <span className="caret">▾</span></button>
+    {openPop ? <div className="mpop">
+      <div className="mhead"><button type="button" className="btnlink" onClick={() => onChange(opts.map((o) => o.v))}>Tick all</button><button type="button" className="btnlink" onClick={() => onChange([])}>Clear</button></div>
+      {opts.map((o) => <label key={o.v}><input type="checkbox" checked={value.includes(o.v)} onChange={() => flip(o.v)} /> {o.l}</label>)}
+    </div> : null}
+  </div>;
+}
+
+type Filters = { fy: string[]; q: string[]; svc: string[]; entity: string[]; practice: string[]; person: string[] };
+const NOF: Filters = { fy: [], q: [], svc: [], entity: [], practice: [], person: [] };
+const same = (a: Filters, b: Filters) => (Object.keys(a) as (keyof Filters)[]).every((k) => a[k].length === b[k].length && a[k].every((x) => b[k].includes(x)));
+const anyF = (f: Filters) => Object.values(f).some((x) => x.length);
+
 const heat = (n: number, max: number, q?: boolean) => !n ? "h0" : q ? "hw" : n / max > 0.6 ? "h4" : n / max > 0.3 ? "h3" : n / max > 0.1 ? "h2" : "h1";
 const ageCls = (d: number) => d >= 21 ? "hr" : d >= 14 ? "hw" : "rage";
 
@@ -53,12 +80,10 @@ export default function Reports({ jobs, clients, personName, onOpenJob }: {
   jobs: Job[]; clients: Client[]; personName: (id: string | null) => string; onOpenJob: (j: Job) => void;
 }) {
   const [tab, setTab] = useState<Tab>("stand");
-  const [period, setPeriod] = useState("");
-  const [quarter, setQuarter] = useState("");
-  const [svc, setSvc] = useState("");
-  const [entity, setEntity] = useState("");
-  const [practice, setPractice] = useState("");
-  const [person, setPerson] = useState("");
+  // draft = the ticks being chosen; f = the report on screen. "Generate report" copies draft into f.
+  const [draft, setDraft] = useState<Filters>(NOF);
+  const [f, setF] = useState<Filters>(NOF);
+  const setD = (k: keyof Filters) => (v: string[]) => setDraft((d) => ({ ...d, [k]: v }));
   // The detail list: a job type and, optionally, one stage.
   const [pick, setPick] = useState<{ svc: string; stage: number } | null>(null);
   const [q, setQ] = useState("");
@@ -78,13 +103,26 @@ export default function Reports({ jobs, clients, personName, onOpenJob }: {
   const people = useMemo(() => [...new Set(open.flatMap((j) => [j.assignee_id, j.reviewer_id]).filter(Boolean) as string[])]
     .map((id) => ({ id, name: personName(id) })).sort((a, b) => a.name.localeCompare(b.name)), [open, personName]);
 
-  const rows = useMemo(() => open.filter((j) =>
-    (!period || info.get(j.id)?.fy === Number(period)) &&
-    (!quarter || info.get(j.id)?.q === Number(quarter)) &&
-    (!svc || j.service === svc) &&
-    (!entity || clientById.get(j.client_id)?.entity === entity) &&
-    (!practice || clientById.get(j.client_id)?.practice === practice) &&
-    (!person || j.assignee_id === person || j.reviewer_id === person)), [open, period, quarter, svc, entity, practice, person, clientById, info]);
+  const rows = useMemo(() => open.filter((j) => {
+    const i = info.get(j.id); const c = clientById.get(j.client_id);
+    return (!f.fy.length || f.fy.includes(String(i?.fy))) &&
+      (!f.q.length || f.q.includes(String(i?.q))) &&
+      (!f.svc.length || f.svc.includes(j.service)) &&
+      (!f.entity.length || f.entity.includes(c?.entity ?? "")) &&
+      (!f.practice.length || f.practice.includes(c?.practice ?? "")) &&
+      (!f.person.length || f.person.includes(j.assignee_id ?? "") || f.person.includes(j.reviewer_id ?? ""));
+  }), [open, f, clientById, info]);
+  const dirty = !same(draft, f);
+  const generate = () => { setF(draft); setPick(null); };
+  const clearAll = () => { setDraft(NOF); setF(NOF); setPick(null); };
+  const QS: Opt[] = [{ v: "1", l: "Q1 (Jul–Sep)" }, { v: "2", l: "Q2 (Oct–Dec)" }, { v: "3", l: "Q3 (Jan–Mar)" }, { v: "4", l: "Q4 (Apr–Jun)" }];
+  const fyOpts: Opt[] = periods.map((p) => ({ v: String(p), l: `FY${p}` }));
+  const svcO: Opt[] = svcOpts.map((s) => ({ v: s, l: svcLabel(s) }));
+  const entO: Opt[] = entities.map((x) => ({ v: x, l: x }));
+  const pracO: Opt[] = practices.map((x) => ({ v: x, l: x }));
+  const pplO: Opt[] = people.map((p) => ({ v: p.id, l: p.name }));
+  const showing = ([["fy", fyOpts], ["q", QS], ["svc", svcO], ["entity", entO], ["practice", pracO], ["person", pplO]] as [keyof Filters, Opt[]][])
+    .filter(([k]) => f[k].length).map(([k, o]) => o.filter((x) => f[k].includes(x.v)).map((x) => x.l).join(" or ")).join(" · ");
 
   const svcs = useMemo(() => {
     const known = SERVICES.map((s) => s.id).filter((id) => rows.some((j) => j.service === id));
@@ -124,8 +162,8 @@ export default function Reports({ jobs, clients, personName, onOpenJob }: {
       <td className="n"><span className={`rcell ${ageCls(d)}`}>{d}</span></td>
       <td>{j.due_date ? isOverdue(j) ? <b className="latetxt">{fmtDate(j.due_date)} · overdue</b> : fmtDate(j.due_date) : "—"}</td></tr>;
   };
-  const jobsCsv = (name: string, js: Job[]) => csv(name, [["Client", "Job type", "Period", "Stage", "Prepared by", "Reviewer", "Days since last update", "Due", "Overdue"],
-    ...js.map((j) => [cname(j), svcLabel(j.service), j.period, statusOf(j).label, personName(j.assignee_id), personName(j.reviewer_id), daysSince(j.updated_at), j.due_date ?? "", isOverdue(j) ? "Yes" : ""])]);
+  const jobsCsv = (name: string, js: Job[]) => csv(name, [["Client", "Client type", "Practice", "Job type", "Period", "Stage", "Prepared by", "Reviewer", "Days since last update", "Due", "Overdue"],
+    ...js.map((j) => [cname(j), clientById.get(j.client_id)?.entity ?? "", clientById.get(j.client_id)?.practice ?? "", svcLabel(j.service), j.period, statusOf(j).label, personName(j.assignee_id), personName(j.reviewer_id), daysSince(j.updated_at), j.due_date ?? "", isOverdue(j) ? "Yes" : ""])]);
   const pickTitle = pick ? `${pick.svc === "*" ? "All job types" : svcLabel(pick.svc)}${pick.stage >= 0 ? ` · ${STAGES[pick.stage].label}` : ""}` : "";
   const detailStages = pick ? STAGES.map((s, i) => ({ s, i, n: rows.filter((j) => (pick.svc === "*" || j.service === pick.svc) && s.has(j)).length })).filter((x) => x.n) : [];
   const detailAll = detailStages.reduce((t, x) => t + x.n, 0);
@@ -137,16 +175,19 @@ export default function Reports({ jobs, clients, personName, onOpenJob }: {
       <div className="rtabs">
         <button type="button" className={tab === "stand" ? "on" : ""} onClick={() => setTab("stand")}>Where jobs stand</button>
         <button type="button" className={tab === "stuck" ? "on" : ""} onClick={() => setTab("stuck")}>Stuck &amp; overdue{stuck.length ? ` (${stuck.length})` : ""}</button>
-        {period || quarter || svc || entity || practice || person ? <button type="button" className="btnlink" onClick={() => { setPeriod(""); setQuarter(""); setSvc(""); setEntity(""); setPractice(""); setPerson(""); }}>Clear filters</button> : null}
       </div>
       <div className="rfilters">
-        <select aria-label="Financial year" value={period} onChange={(e) => setPeriod(e.target.value)}><option value="">All financial years</option>{periods.map((p) => <option key={p} value={p}>FY{p} (Jul {p - 1} – Jun {p})</option>)}</select>
-        <select aria-label="Quarter" value={quarter} onChange={(e) => setQuarter(e.target.value)}><option value="">All quarters</option><option value="1">Q1 (Jul–Sep)</option><option value="2">Q2 (Oct–Dec)</option><option value="3">Q3 (Jan–Mar)</option><option value="4">Q4 (Apr–Jun)</option></select>
-        <select aria-label="Job type" value={svc} onChange={(e) => setSvc(e.target.value)}><option value="">All job types</option>{svcOpts.map((s) => <option key={s} value={s}>{svcLabel(s)}</option>)}</select>
-        {entities.length > 1 ? <select aria-label="Client type" value={entity} onChange={(e) => setEntity(e.target.value)}><option value="">All client types</option>{entities.map((x) => <option key={x}>{x}</option>)}</select> : null}
-        {practices.length > 1 ? <select aria-label="Practice" value={practice} onChange={(e) => setPractice(e.target.value)}><option value="">All practices</option>{practices.map((p) => <option key={p}>{p}</option>)}</select> : null}
-        <select aria-label="Team member" value={person} onChange={(e) => setPerson(e.target.value)}><option value="">All team members</option>{people.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}</select>
+        <MultiPick label="Financial year" all="All financial years" opts={fyOpts} value={draft.fy} onChange={setD("fy")} />
+        <MultiPick label="Quarter" all="All quarters" opts={QS} value={draft.q} onChange={setD("q")} />
+        <MultiPick label="Job type" all="All job types" opts={svcO} value={draft.svc} onChange={setD("svc")} />
+        {entities.length > 1 ? <MultiPick label="Client type" all="All client types" opts={entO} value={draft.entity} onChange={setD("entity")} /> : null}
+        {practices.length > 1 ? <MultiPick label="Practice" all="All practices" opts={pracO} value={draft.practice} onChange={setD("practice")} /> : null}
+        <MultiPick label="Team member" all="All team members" opts={pplO} value={draft.person} onChange={setD("person")} />
+        <button type="button" className={`primary${dirty ? " pulse" : ""}`} disabled={!dirty} onClick={generate}>▶ Generate report</button>
+        {anyF(draft) || anyF(f) ? <button type="button" className="btnlink" onClick={clearAll}>Clear filters</button> : null}
       </div>
+      <div className="rshowing">{dirty ? <b>Ticks changed. Press Generate report to update the numbers.</b> : <>Showing: {showing || "all open jobs"} · {rows.length} job{rows.length === 1 ? "" : "s"}</>}
+        <span className="sp" /><button type="button" onClick={() => jobsCsv("report-all-jobs", rows)}>⬇ Download all {rows.length} jobs</button></div>
       <div className="rtiles">{tiles.map((t) => <div key={t.l} className="panel"><b className={t.red && t.n ? "latetxt" : ""}>{t.n}</b><span>{t.l}</span></div>)}</div>
 
       {tab === "stand" ? <>

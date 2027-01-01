@@ -1099,3 +1099,15 @@ tr.tsrunning td{background:var(--ok-soft)}.tchip.run{border-color:var(--ok);colo
 /* Red alert at log-in: missed log-out the day before */
 .workgate.redalert{border:2px solid #d92d20;background:#fff5f4}
 .workgate.redalert h2{color:#b42318}
+
+.reports .mpick{position:relative}
+.reports .mpick>button{min-width:150px;text-align:left;display:inline-flex;justify-content:space-between;gap:8px}
+.reports .mpick>button.on{border-color:var(--brand,#1d4ed8);background:#f5f8ff;font-weight:600}
+.reports .mpick .caret{color:var(--muted);font-size:10px}
+.reports .mpop{position:absolute;z-index:40;top:calc(100% + 4px);left:0;min-width:220px;max-height:320px;overflow:auto;background:var(--surface,#fff);border:1px solid var(--line);border-radius:10px;box-shadow:0 8px 24px rgba(15,23,42,.14);padding:6px}
+.reports .mpop .mhead{display:flex;justify-content:space-between;padding:4px 6px 6px;border-bottom:1px solid var(--line);margin-bottom:4px}
+.reports .mpop label{display:flex;align-items:center;gap:8px;padding:6px 8px;border-radius:6px;font-size:13px;cursor:pointer;white-space:nowrap}
+.reports .mpop label:hover{background:var(--surface-2)}
+.reports .rshowing{display:flex;align-items:center;gap:10px;flex-wrap:wrap;font-size:12.5px;color:var(--muted);margin:-2px 0 12px}
+.reports .rshowing b{color:#92400e}.reports .rshowing .sp{margin-left:auto}
+.reports button.pulse{box-shadow:0 0 0 3px rgba(29,78,216,.25)}
