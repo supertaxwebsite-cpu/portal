@@ -78,6 +78,8 @@ export default function JobBrief({ job, clientName, clientPractice, showInfo, me
   // Client query by email: who it goes to, subject and message (CC info@ and the signature are added by the server).
   const [mail, setMail] = useState<{ ready: boolean | null; to: string; subject: string; body: string; touched: boolean }>({ ready: null, to: "", subject: "", body: "", touched: false });
   const [inbound, setInbound] = useState<{ id: string; from_addr: string | null; subject: string; body: string; files: string[]; created_at: string }[]>([]);
+  // The last email we sent the client from this job: a follow-up goes in the same thread even if they never replied.
+  const [lastOut, setLastOut] = useState<{ to_addr: string[] | null; subject: string; created_at: string } | null>(null);
   // Task rows fold up when you click their header. Finished ones start folded.
   const tasksRef = useRef<HTMLOListElement>(null);
   useEffect(() => {
@@ -107,8 +109,13 @@ export default function JobBrief({ job, clientName, clientPractice, showInfo, me
       supabase.from("job_activity").select("id,kind,body,from_value,to_value,actor_id,created_at").eq("job_id", job.id).in("kind", ["comment", "status"]).order("created_at"),
     ]);
     setActs((a.data as Act[] | null) ?? []);
-    supabase.from("job_emails").select("id, from_addr, subject, body, files, created_at, direction").eq("job_id", job.id).eq("direction", "in").order("created_at")
-      .then(({ data, error }) => { if (!error) setInbound((data as typeof inbound | null) ?? []); });
+    supabase.from("job_emails").select("id, from_addr, to_addr, subject, body, files, created_at, direction, message_id").eq("job_id", job.id).order("created_at")
+      .then(({ data, error }) => {
+        if (error) return;
+        const all = (data ?? []) as (typeof inbound[number] & { direction: string; to_addr: string[] | null; message_id: string | null })[];
+        setInbound(all.filter((m) => m.direction === "in"));
+        setLastOut([...all].reverse().find((m) => m.direction !== "in" && m.message_id && !/^result/i.test(m.subject)) ?? null);
+      });
     if (q.error) { setMissing(true); setQs([]); return; }
     const list = q.data as Query[];
     setQs(list); setChecks((c.data as Check[] | null) ?? []);
@@ -159,13 +166,17 @@ export default function JobBrief({ job, clientName, clientPractice, showInfo, me
       ]);
       const cl = (c.data as { email?: string | null; contact?: string | null } | null) ?? {};
       const first = (cl.contact ?? "").trim().split(/\s+/)[0] ?? "";
-      // The client has replied before: answer in the same email thread.
-      const last = inbound[inbound.length - 1];
-      setMail({ ready: !!cfg.configured, to: (last?.from_addr ?? cl.email ?? "").trim(), touched: false,
-        subject: last ? (/^re:/i.test(last.subject) ? last.subject : `Re: ${last.subject}`) : `${clientName} - ${svcLabel(job.service)} ${job.period} - information required`,
-        body: `Hi ${first || "there"},\n\nTo complete your ${svcLabel(job.service)} for ${job.period}, could you please send us the following:\n\n1. \n\n` });
+      // We've emailed the client before (they may or may not have replied): follow up in the same email thread.
+      const lastIn = inbound[inbound.length - 1];
+      const noReply = !!lastOut && (!lastIn || lastOut.created_at > lastIn.created_at);
+      const subj = noReply ? lastOut!.subject : lastIn?.subject;
+      setMail({ ready: !!cfg.configured, to: (noReply ? (lastOut!.to_addr ?? []).join(", ") : lastIn?.from_addr ?? cl.email ?? "").trim() || (cl.email ?? ""), touched: false,
+        subject: subj ? (/^re:/i.test(subj) ? subj : `Re: ${subj}`) : `${clientName} - ${svcLabel(job.service)} ${job.period} - information required`,
+        body: noReply ? `Hi ${first || "there"},\n\nJust following up on my email below. We're still waiting on the following to complete your ${svcLabel(job.service)} for ${job.period}:\n\n1. \n\n`
+          : lastIn ? `Hi ${first || "there"},\n\nThank you for the information. We have a few more questions:\n\n1. \n\n`
+          : `Hi ${first || "there"},\n\nTo complete your ${svcLabel(job.service)} for ${job.period}, could you please send us the following:\n\n1. \n\n` });
     })();
-  }, [askKind, askOpen, mail.ready, supabase, job.client_id, job.service, job.period, clientName, inbound]);
+  }, [askKind, askOpen, mail.ready, supabase, job.client_id, job.service, job.period, clientName, inbound, lastOut]);
   async function sendClientEmail() {
     if (!mail.to.trim() || !mail.subject.trim() || !mail.body.trim()) { say("Fill in To, Subject and the message first.", true); return false; }
     setBusy(true);
@@ -173,7 +184,7 @@ export default function JobBrief({ job, clientName, clientPractice, showInfo, me
     const fileIds: string[] = [];
     for (const f of mailFiles) { const id = await upload(f); if (id === false) { setBusy(false); return false; } if (id) fileIds.push(id); }
     const r = await fetch(`/api/jobs/${job.id}/email`, { method: "POST", headers: { "content-type": "application/json" },
-      body: JSON.stringify({ to: mail.to, subject: mail.subject, body: mail.body, fileIds, clientQuery: true, markQuery: false, thread: inbound.length > 0 }) });
+      body: JSON.stringify({ to: mail.to, subject: mail.subject, body: mail.body, fileIds, clientQuery: true, markQuery: false, thread: inbound.length > 0 || !!lastOut }) });
     const d = await r.json().catch(() => ({}));
     setBusy(false);
     if (!r.ok) { say(d.error ?? "The email wasn't sent. Try again.", true); return false; }
@@ -296,7 +307,7 @@ export default function JobBrief({ job, clientName, clientPractice, showInfo, me
             {mailFileList}
             <div className="row">{pickFiles()}<span style={{ flex: 1 }} />
               <button type="button" className="primary" disabled={busy || !mail.to.trim() || !mail.subject.trim() || !mail.body.trim()} onClick={async () => { if (await sendClientEmail()) { setMailFiles([]); setAskOpen(false); setMail({ ready: null, to: "", subject: "", body: "", touched: false }); say(`Email sent to ${mail.to}. The job is now Query with client`); } }}>{busy ? "Sending…" : "Send email to client"}</button></div>
-            <span className="note">{inbound.length ? <><b>Goes as a reply in the client&apos;s email thread</b>, with their last email quoted below. </> : null}Sent from team@supertax.com.au with info@supertax.com.au copied in and the Supertax signature added at the bottom. When the client replies, it shows here on the job and you get a bell notification. Your timer stops and the job moves to Query with client, with a reminder if there&apos;s no reply in 2 days.</span>
+            <span className="note">{inbound.length || lastOut ? <><b>Goes as a follow-up in the same email thread</b>, with the last email quoted below. </> : null}Sent from team@supertax.com.au with info@supertax.com.au copied in and the Supertax signature added at the bottom. When the client replies, it shows here on the job and you get a bell notification. Your timer stops and the job moves to Query with client, with a reminder if there&apos;s no reply in 2 days.</span>
             <div className="row cqout"><span className="note">Already asked the client outside the portal (phone, WhatsApp or your own email)?</span><button type="button" className="primary" disabled={busy} onClick={async () => { if (await postClientQuery("Asked the client outside the portal (phone, WhatsApp or own email)")) { setAskOpen(false); setMail({ ready: null, to: "", subject: "", body: "", touched: false }); say("Marked as sent to the client. The job is now Query with client and off your My jobs until they reply"); } }}>Mark query sent to client</button></div>
             </> : mail.ready === false || cqManual ? <>
             <textarea id="q-ask-client" placeholder="What did you ask the client? e.g. Please send the bank statements for September and October." value={ask.body} onChange={(e) => setAsk({ ...ask, body: e.target.value })} />
@@ -430,7 +441,8 @@ export default function JobBrief({ job, clientName, clientPractice, showInfo, me
           </div></div> : null}
         </li> : null}
         <ReviewNotes asTasks job={job} meId={meId} canAnswerAll={canAnswerAll} readOnly={readOnly} supabase={supabase} personName={personName} say={say} />
-        {!readOnly && !missing ? <li className="task add">{askOpen ? askForm : <button type="button" onClick={() => setAskOpen(true)}>? Raise a query (internal or client)</button>}</li> : null}
+        {!readOnly && !missing ? <li className="task add">{askOpen ? askForm : <><button type="button" onClick={() => setAskOpen(true)}>? Raise a query (internal or client)</button>
+          {(inbound.length || lastOut) && askClient.ok && cqPractice ? <button type="button" style={{ marginLeft: 8 }} onClick={() => { setAskKind("client"); setMail({ ready: null, to: "", subject: "", body: "", touched: false }); setAskOpen(true); }}>↩ Send follow-up email to client</button> : null}</>}</li> : null}
         {tasks.after(Object.fromEntries((["review", "audit", "sign", "lodge"] as const).map((k) => {
           const ls = lists[k]; const m = ls.filter((i) => isMarked(KEY[k](i))).length;
           return [k, { marked: m, total: ls.length, done: m >= ls.length,
