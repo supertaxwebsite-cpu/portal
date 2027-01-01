@@ -3,6 +3,7 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import type { Client, Job } from "@/lib/types";
 import { svcLabel, SIGNED_MARK, fmtDate } from "@/lib/domain";
+import ClientMailAdmin from "./ClientMailAdmin";
 
 type SB = SupabaseClient;
 interface Head { box: number; folder: "inbox" | "sent"; uid: number; from: { name: string; address: string }; to: string[]; subject: string; date: string; seen: boolean; att: boolean }
@@ -186,6 +187,7 @@ export default function InboxView({ supabase, jobs, clients, say, onOpenJob }: {
         {needs ? <button type="button" className="mtag warn" onClick={() => { setShow("signing"); setSel(null); }}>⚠ {needs} email{needs === 1 ? "" : "s"} need{needs === 1 ? "s" : ""} you</button> : null}</>}
       <span className="note">Reads Zoho Sign emails in {boxes?.length === 1 ? boxes[0].address : "all mailboxes"} · matches the document name (e.g. ITR_SUKHDEVSINGHCHAHAL) to a job in Sent for signing</span>
     </div>
+    <ClientMailAdmin supabase={supabase} clients={clients} mailboxes={(boxes ?? []).map((b) => b.address)} say={say} />
     {errors.length ? <div className="panel" style={{ padding: "10px 14px", marginBottom: 12, color: "var(--danger)" }}>{errors.join(" · ")}</div> : null}
     <div className="panel inbox">
       <div className="mbx">

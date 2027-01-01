@@ -37,6 +37,7 @@ export async function PATCH(req: Request, { params }: Ctx) {
   if (typeof body.canSendClientQuery === "boolean") update.can_send_client_query = body.canSendClientQuery;
   if (typeof body.canSendResultEmail === "boolean") update.can_send_result_email = body.canSendResultEmail;
   if (typeof body.canAssignJobs === "boolean") update.can_assign_jobs = body.canAssignJobs;
+  if (["none", "read", "send"].includes(body.clientEmailAccess)) update.client_email_access = body.clientEmailAccess;
   if (typeof body.canCreateJobs === "boolean") update.can_create_jobs = body.canCreateJobs;
   if (typeof body.canBulkJobs === "boolean") update.can_bulk_jobs = body.canBulkJobs;
   if (Array.isArray(body.jobServices)) update.job_services = body.jobServices.filter((x: unknown) => typeof x === "string" && !!SVC[x]);
@@ -83,6 +84,11 @@ export async function PATCH(req: Request, { params }: Ctx) {
     if (error && /can_send_client_query/.test(error.message)) {
       if (update.can_send_client_query === false) return NextResponse.json({ error: "Run database-update-client-query-access.sql in Supabase first, then try again." }, { status: 500 });
       delete update.can_send_client_query;
+      ({ error } = await admin.from("profiles").update(update).eq("id", id));
+    }
+    if (error && /client_email_access/.test(error.message)) {
+      if (update.client_email_access !== "none") return NextResponse.json({ error: "Run database-update-client-mail.sql in Supabase first, then try again." }, { status: 500 });
+      delete update.client_email_access;
       ({ error } = await admin.from("profiles").update(update).eq("id", id));
     }
     if (error && /can_assign_jobs/.test(error.message)) {

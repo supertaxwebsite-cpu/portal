@@ -3996,3 +3996,90 @@ end $$;
 drop trigger if exists notifications_skip_inactive_client on public.notifications;
 create trigger notifications_skip_inactive_client before insert on public.notifications
   for each row execute function public.skip_notices_for_inactive_client();
+
+-- ===== database-update-client-mail.sql =====
+-- Practice Desk: client emails on the client page. Add-only. Safe to run more than once.
+-- The portal reads the connected mailboxes (Inbox tab) and files each email with a client's address on that client.
+-- Who sees them: master admins always; anyone else only with "Client emails" access in Team, only for clients
+-- they can already open, and never emails marked private.
+
+-- 1. The access setting (everyone starts with none).
+alter table public.profiles add column if not exists client_email_access text not null default 'none';
+do $$ begin
+  alter table public.profiles add constraint profiles_client_email_access_chk check (client_email_access in ('none', 'read', 'send'));
+exception when duplicate_object then null; end $$;
+
+-- 2. One row per email found in a mailbox (headers only; the email itself stays in the mailbox).
+create table if not exists public.client_mail (
+  id uuid primary key default gen_random_uuid(),
+  mailbox text not null,
+  folder text not null check (folder in ('inbox', 'sent')),
+  uid bigint not null,
+  message_id text,
+  from_addr text not null default '',
+  from_name text not null default '',
+  to_addr text[] not null default '{}',
+  cc_addr text[] not null default '{}',
+  subject text not null default '',
+  sent_at timestamptz not null default now(),
+  has_att boolean not null default false,
+  counterpart text[] not null default '{}',          -- the outside addresses (the client side)
+  client_id uuid references public.clients (id) on delete set null,
+  job_id uuid references public.jobs (id) on delete set null,
+  state text not null default 'matched' check (state in ('matched', 'unmatched', 'hidden')),
+  private boolean not null default false,
+  created_at timestamptz not null default now(),
+  unique (mailbox, folder, uid)
+);
+create index if not exists client_mail_client_idx on public.client_mail (client_id, sent_at desc);
+create index if not exists client_mail_state_idx on public.client_mail (state, sent_at desc);
+create index if not exists client_mail_counterpart_idx on public.client_mail using gin (counterpart);
+alter table public.client_mail enable row level security;
+drop policy if exists "client mail: master or allowed on visible clients" on public.client_mail;
+create policy "client mail: master or allowed on visible clients" on public.client_mail for select to authenticated
+  using (public.is_master() or (
+    not private and state = 'matched' and client_id is not null
+    and exists (select 1 from public.profiles p where p.id = auth.uid() and p.active and p.client_email_access in ('read', 'send'))
+    and exists (select 1 from public.clients c where c.id = client_id and public.can_see_client(c.id, c.entity))));
+revoke all on public.client_mail from anon, authenticated;
+grant select on public.client_mail to authenticated;
+
+-- 3. Addresses a master admin linked to a client ("remember this address"), or marked as not a client.
+create table if not exists public.client_mail_addresses (
+  address text primary key,
+  client_id uuid references public.clients (id) on delete cascade,
+  ignore boolean not null default false,
+  created_by uuid references public.profiles (id) on delete set null,
+  created_at timestamptz not null default now()
+);
+alter table public.client_mail_addresses enable row level security;
+drop policy if exists "client mail addresses: master" on public.client_mail_addresses;
+create policy "client mail addresses: master" on public.client_mail_addresses for select to authenticated using (public.is_master());
+revoke all on public.client_mail_addresses from anon, authenticated;
+grant select on public.client_mail_addresses to authenticated;
+
+-- 4. Always-private rules: a sender (or *@domain), a word in the subject, or a whole mailbox.
+create table if not exists public.client_mail_rules (
+  id uuid primary key default gen_random_uuid(),
+  kind text not null check (kind in ('sender', 'subject', 'mailbox')),
+  value text not null,
+  created_at timestamptz not null default now(),
+  unique (kind, value)
+);
+alter table public.client_mail_rules enable row level security;
+drop policy if exists "client mail rules: master" on public.client_mail_rules;
+create policy "client mail rules: master" on public.client_mail_rules for select to authenticated using (public.is_master());
+revoke all on public.client_mail_rules from anon, authenticated;
+grant select on public.client_mail_rules to authenticated;
+
+-- 5. Where the mailbox scan got to (server only).
+create table if not exists public.client_mail_sync (
+  mailbox text not null,
+  folder text not null,
+  uidvalidity bigint,
+  last_uid bigint,
+  last_run timestamptz,
+  primary key (mailbox, folder)
+);
+alter table public.client_mail_sync enable row level security;
+revoke all on public.client_mail_sync from anon, authenticated;

@@ -15,6 +15,7 @@ export interface Profile {
   can_pick_reviewer?: boolean;
   /** Staff: can give jobs to any team member (Assign button). */
   can_assign_jobs?: boolean;
+  client_email_access?: "none" | "read" | "send";
   gets_sign_reminders?: boolean;
   /** Staff only: may add new clients (default yes). Limited to their practices if they have any. */
   can_create_clients?: boolean;
