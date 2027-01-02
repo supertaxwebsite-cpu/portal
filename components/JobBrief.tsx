@@ -1,4 +1,5 @@
 "use client";
+type MailKind = "request" | "followup" | "own";
 import { BAS_KEYS, BAS_LABEL, BAS_TEMPLATES, basVars, fillVars, type BasKey } from "@/lib/basEmail";
 import { splitMail } from "@/lib/mailText";
 import type { MouseEvent as RMouseEvent, ReactNode } from "react";
@@ -179,13 +180,29 @@ export default function JobBrief({ job, clientName, clientPractice, showInfo, me
       const lastIn = inbound[inbound.length - 1];
       const noReply = !!lastOut && (!lastIn || lastOut.created_at > lastIn.created_at);
       const subj = noReply ? lastOut!.subject : lastIn?.subject;
+      const threadSubj = subj ? (/^re:/i.test(subj) ? subj : `Re: ${subj}`) : "";
+      const hi = `Hi ${first || "there"},\n\n`;
+      // Own question: a plain message (the client may already have sent everything and we just have a question).
+      const own = { subject: threadSubj || `${clientName} - ${svcLabel(job.service)} ${job.period} - query`,
+        body: lastIn ? `${hi}Thank you for the information. We have a few questions:\n\n1. \n\n` : `${hi}We have a few questions about your ${svcLabel(job.service)} for ${job.period}:\n\n1. \n\n` };
+      const opts: Partial<Record<MailKind, { subject: string; body: string }>> = bv ? {
+        request: { subject: threadSubj || fillVars(basTpl("bas_request").subject, bv), body: fillVars(basTpl("bas_request").body, bv) },
+        ...(lastOut || lastIn ? { followup: { subject: threadSubj, body: fillVars(basTpl("bas_followup").body, bv) } } : {}),
+        own,
+      } : {
+        own: noReply ? { subject: threadSubj, body: `${hi}Just following up on my email below. We're still waiting on the following to complete your ${svcLabel(job.service)} for ${job.period}:\n\n1. \n\n` }
+          : lastIn ? own : { subject: threadSubj || `${clientName} - ${svcLabel(job.service)} ${job.period} - information required`, body: `${hi}To complete your ${svcLabel(job.service)} for ${job.period}, could you please send us the following:\n\n1. \n\n` },
+      };
+      // BAS jobs start on the request (first email), the follow-up (no reply yet) or own question (the client has replied).
+      const start: MailKind = bv ? (!lastIn && !lastOut ? "request" : noReply ? "followup" : "own") : "own";
+      setMailOpts(opts); setMailKind(start);
       setMail({ ready: !!cfg.configured, to: (noReply ? (lastOut!.to_addr ?? []).join(", ") : lastIn?.from_addr ?? cl.email ?? "").trim() || (cl.email ?? ""), touched: false,
-        subject: subj ? (/^re:/i.test(subj) ? subj : `Re: ${subj}`) : bv ? fillVars(basTpl("bas_request").subject, bv) : `${clientName} - ${svcLabel(job.service)} ${job.period} - information required`,
-        body: bv && noReply ? fillVars(basTpl("bas_followup").body, bv) : bv && !lastIn ? fillVars(basTpl("bas_request").body, bv) : noReply ? `Hi ${first || "there"},\n\nJust following up on my email below. We're still waiting on the following to complete your ${svcLabel(job.service)} for ${job.period}:\n\n1. \n\n`
-          : lastIn ? `Hi ${first || "there"},\n\nThank you for the information. We have a few more questions:\n\n1. \n\n`
-          : `Hi ${first || "there"},\n\nTo complete your ${svcLabel(job.service)} for ${job.period}, could you please send us the following:\n\n1. \n\n` });
+        subject: opts[start]!.subject, body: opts[start]!.body });
     })();
   }, [askKind, askOpen, mail.ready, supabase, job.client_id, job.service, job.period, job.due_date, clientName, inbound, lastOut, meId]);
+  // BAS jobs: which ready-made message is in the form (switching replaces the subject and message).
+  const [mailOpts, setMailOpts] = useState<Partial<Record<MailKind, { subject: string; body: string }>>>({});
+  const [mailKind, setMailKind] = useState<MailKind>("own");
   // Master admins can change the BAS email wording for everyone.
   const [isMasterMe, setIsMasterMe] = useState(false);
   const [basEdit, setBasEdit] = useState<{ key: BasKey; subject: string; body: string } | null>(null);
@@ -327,7 +344,12 @@ export default function JobBrief({ job, clientName, clientPractice, showInfo, me
             <span className="note">{ask.to ? `Only ${personName(ask.to)} can respond. ` : "Only the person you pick can respond. "}Your timer stops and the job moves to Internal query until they answer.</span>
             </> : <>
             {mail.ready && !cqManual && job.service === "bas" && basVars(job.period, job.due_date) ? <div className="note" style={{ marginBottom: 6 }}>
-              📄 {(() => { const li = inbound[inbound.length - 1]; const nr = !!lastOut && (!li || lastOut.created_at > li.created_at); return !li && !lastOut ? "Filled in with the standard BAS documents request" : nr ? "Filled in with the standard BAS follow-up, in the same email thread" : "The client has replied, so write your next question"; })()} for {basVars(job.period, job.due_date)!.quarter_label}. Change anything before you send.
+              <div className="qkind" role="radiogroup" aria-label="Which message" style={{ marginBottom: 6 }}>
+                {(Object.keys(mailOpts) as MailKind[]).map((k) => <button key={k} type="button" role="radio" aria-checked={mailKind === k} className={mailKind === k ? "on" : undefined}
+                  onClick={() => { const o = mailOpts[k]!; setMailKind(k); setMail({ ...mail, subject: o.subject || mail.subject, body: o.body }); }}>
+                  {k === "request" ? "BAS documents request" : k === "followup" ? "BAS follow-up" : "My own question"}<span>{k === "request" ? "ask for the quarter's documents" : k === "followup" ? "documents not received yet" : "write your own message"}</span></button>)}
+              </div>
+              Switching replaces the message below. Change anything before you send.
               {isMasterMe ? <> <button type="button" className="link" onClick={() => openBasEdit("bas_request")}>✎ Edit BAS request wording</button> · <button type="button" className="link" onClick={() => openBasEdit("bas_followup")}>✎ Edit follow-up wording</button></> : null}</div> : null}
             {basEdit ? <div className="cqlock" style={{ display: "flex", flexDirection: "column", gap: 6 }}>
               <b>{BAS_LABEL[basEdit.key]}: standard wording for every BAS job</b>
