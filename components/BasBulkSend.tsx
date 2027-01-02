@@ -17,13 +17,15 @@ interface Row {
 interface Mail { subject: string; body: string; to: string }
 const EMAIL = /^[^\s@,;<>"]+@[^\s@,;<>"]+\.[^\s@,;<>"]+$/;
 const GAP_MS = 4000; // a few seconds between emails, to stay well under the mail server's hourly limit
+const DAILY_CAP = 50; // the most emails this page sends in one day (Sydney time)
+const sydDay = (t: string | Date) => new Date(t).toLocaleDateString("en-CA", { timeZone: "Australia/Sydney" });
 
 export default function BasBulkSend() {
   const sb = useMemo(() => createClient(), []);
   const [rows, setRows] = useState<Row[] | null>(null);
   const [tpl, setTpl] = useState<Record<BasKey, { subject: string; body: string }>>(BAS_TEMPLATES);
   const [campaign, setCampaign] = useState("");
-  const [batch, setBatch] = useState(40);
+  const [batch, setBatch] = useState(DAILY_CAP);
   const [checked, setChecked] = useState(false);
   const [sending, setSending] = useState(false);
   const [msg, setMsg] = useState("");
@@ -89,12 +91,16 @@ export default function BasBulkSend() {
   const sent = list.filter((r) => r.sent_at);
   const ready = list.filter((r) => !r.sent_at && !problem(r));
   const blocked = list.filter((r) => !r.sent_at && problem(r));
+  const today = sydDay(new Date());
+  const sentToday = (rows ?? []).filter((r) => r.sent_at && sydDay(r.sent_at) === today).length;
+  const leftToday = Math.max(0, DAILY_CAP - sentToday);
+  const next = Math.min(batch, leftToday, ready.length);
   const campaigns = [...new Set((rows ?? []).map((r) => r.campaign))];
   const shown = list.find((r) => r.job_id === preview) ?? ready[0] ?? null;
   const shownMail = shown ? mailFor(shown) : null;
 
   async function sendBatch() {
-    const todo = ready.slice(0, Math.max(1, Math.min(batch, 100)));
+    const todo = ready.slice(0, next);
     if (!todo.length) return;
     setSending(true); stop.current = false; setMsg("");
     let ok = 0;
@@ -138,12 +144,13 @@ export default function BasBulkSend() {
           <pre style={{ whiteSpace: "pre-wrap", fontFamily: "inherit", margin: "8px 0 0" }}>{shownMail.body}</pre>
           <div className="muted" style={{ marginTop: 6 }}>The Supertax signature is added below, and info@ is copied in, as on every client email.</div>
         </div> : null}
-        {ready.length ? <div className="panel" style={{ padding: "12px 14px", display: "flex", gap: 12, alignItems: "center", flexWrap: "wrap" }}>
-          <label>Send the next <input type="number" min={1} max={100} value={batch} onChange={(e) => setBatch(Number(e.target.value) || 1)} style={{ width: 64 }} disabled={sending} /> emails</label>
+        {ready.length && !leftToday && !sending ? <div className="panel" style={{ padding: "12px 14px" }}>Today&apos;s {DAILY_CAP} emails have been sent. Come back tomorrow to send the next {Math.min(DAILY_CAP, ready.length)}.</div> : null}
+        {ready.length && (leftToday || sending) ? <div className="panel" style={{ padding: "12px 14px", display: "flex", gap: 12, alignItems: "center", flexWrap: "wrap" }}>
+          <label>Send the next <input type="number" min={1} max={leftToday || 1} value={Math.min(batch, leftToday || batch)} onChange={(e) => setBatch(Math.max(1, Math.min(DAILY_CAP, Number(e.target.value) || 1)))} style={{ width: 64 }} disabled={sending} /> emails</label>
           <label><input type="checkbox" checked={checked} onChange={(e) => setChecked(e.target.checked)} disabled={sending} /> I&apos;ve checked the preview</label>
           {sending ? <button type="button" onClick={() => { stop.current = true; }}>Pause</button>
-            : <button type="button" className="primary" disabled={!checked} onClick={sendBatch}>Send {Math.min(batch, ready.length)} now</button>}
-          <span className="muted">About {Math.ceil((Math.min(batch, ready.length) * GAP_MS) / 60000)} min. Keep this page open while it sends.</span>
+            : <button type="button" className="primary" disabled={!checked || !next} onClick={sendBatch}>Send {next} now</button>}
+          <span className="muted">Up to {DAILY_CAP} a day ({sentToday} sent today). About {Math.ceil((next * GAP_MS) / 60000)} min. Keep this page open while it sends.</span>
         </div> : null}
         {msg ? <p>{msg}</p> : null}
         <div className="panel tablebox"><table className="jobtable"><thead><tr><th>Client</th><th>Contact</th><th>Email</th><th>State</th></tr></thead><tbody>
