@@ -1,4 +1,5 @@
 "use client";
+import { BAS_KEYS, BAS_LABEL, BAS_TEMPLATES, basVars, fillVars, type BasKey } from "@/lib/basEmail";
 import { splitMail } from "@/lib/mailText";
 import type { MouseEvent as RMouseEvent, ReactNode } from "react";
 import { useCallback, useEffect, useRef, useState } from "react";
@@ -160,23 +161,48 @@ export default function JobBrief({ job, clientName, clientPractice, showInfo, me
   useEffect(() => {
     if (askKind !== "client" || !askOpen || mail.ready !== null) return;
     (async () => {
-      const [cfg, c] = await Promise.all([
+      const isBas = job.service === "bas" && !!basVars(job.period, job.due_date);
+      const [cfg, c, t, me] = await Promise.all([
         fetch("/api/email").then((r) => r.json()).catch(() => ({ configured: false })),
         supabase.from("clients").select("email, contact").eq("id", job.client_id).maybeSingle(),
+        isBas ? supabase.from("email_templates").select("key, subject, body").in("key", BAS_KEYS) : Promise.resolve({ data: [], error: null }),
+        supabase.from("profiles").select("role").eq("id", meId).maybeSingle(),
       ]);
+      setIsMasterMe((me.data as { role?: string } | null)?.role === "master");
+      // BAS jobs: the standard BAS documents request (or the follow-up), as saved by a master admin or the standard wording.
+      const saved = new Map(((t.data ?? []) as { key: BasKey; subject: string; body: string }[]).map((x) => [x.key, x]));
+      const basTpl = (k: BasKey) => ({ subject: saved.get(k)?.subject || BAS_TEMPLATES[k].subject, body: saved.get(k)?.body || BAS_TEMPLATES[k].body });
       const cl = (c.data as { email?: string | null; contact?: string | null } | null) ?? {};
       const first = (cl.contact ?? "").trim().split(/\s+/)[0] ?? "";
+      const bv = isBas ? { ...basVars(job.period, job.due_date)!, first_name: first || "there", client: clientName } : null;
       // We've emailed the client before (they may or may not have replied): follow up in the same email thread.
       const lastIn = inbound[inbound.length - 1];
       const noReply = !!lastOut && (!lastIn || lastOut.created_at > lastIn.created_at);
       const subj = noReply ? lastOut!.subject : lastIn?.subject;
       setMail({ ready: !!cfg.configured, to: (noReply ? (lastOut!.to_addr ?? []).join(", ") : lastIn?.from_addr ?? cl.email ?? "").trim() || (cl.email ?? ""), touched: false,
-        subject: subj ? (/^re:/i.test(subj) ? subj : `Re: ${subj}`) : `${clientName} - ${svcLabel(job.service)} ${job.period} - information required`,
-        body: noReply ? `Hi ${first || "there"},\n\nJust following up on my email below. We're still waiting on the following to complete your ${svcLabel(job.service)} for ${job.period}:\n\n1. \n\n`
+        subject: subj ? (/^re:/i.test(subj) ? subj : `Re: ${subj}`) : bv ? fillVars(basTpl("bas_request").subject, bv) : `${clientName} - ${svcLabel(job.service)} ${job.period} - information required`,
+        body: bv && noReply ? fillVars(basTpl("bas_followup").body, bv) : bv && !lastIn ? fillVars(basTpl("bas_request").body, bv) : noReply ? `Hi ${first || "there"},\n\nJust following up on my email below. We're still waiting on the following to complete your ${svcLabel(job.service)} for ${job.period}:\n\n1. \n\n`
           : lastIn ? `Hi ${first || "there"},\n\nThank you for the information. We have a few more questions:\n\n1. \n\n`
           : `Hi ${first || "there"},\n\nTo complete your ${svcLabel(job.service)} for ${job.period}, could you please send us the following:\n\n1. \n\n` });
     })();
-  }, [askKind, askOpen, mail.ready, supabase, job.client_id, job.service, job.period, clientName, inbound, lastOut]);
+  }, [askKind, askOpen, mail.ready, supabase, job.client_id, job.service, job.period, job.due_date, clientName, inbound, lastOut, meId]);
+  // Master admins can change the BAS email wording for everyone.
+  const [isMasterMe, setIsMasterMe] = useState(false);
+  const [basEdit, setBasEdit] = useState<{ key: BasKey; subject: string; body: string } | null>(null);
+  async function openBasEdit(key: BasKey) {
+    const { data } = await supabase.from("email_templates").select("subject, body").eq("key", key).maybeSingle();
+    const d = data as { subject: string; body: string } | null;
+    setBasEdit({ key, subject: d?.subject || BAS_TEMPLATES[key].subject, body: d?.body || BAS_TEMPLATES[key].body });
+  }
+  async function saveBasEdit() {
+    if (!basEdit || !basEdit.body.trim()) return;
+    setBusy(true);
+    const { error } = await supabase.from("email_templates").upsert({ key: basEdit.key, subject: basEdit.subject.trim(), body: basEdit.body, updated_by: meId, updated_at: new Date().toISOString() });
+    setBusy(false);
+    if (error) { say(error.message, true); return; }
+    setBasEdit(null); setMail({ ready: null, to: "", subject: "", body: "", touched: false });
+    say("Saved. Every BAS email uses this wording from now on");
+  }
   async function sendClientEmail() {
     if (!mail.to.trim() || !mail.subject.trim() || !mail.body.trim()) { say("Fill in To, Subject and the message first.", true); return false; }
     setBusy(true);
@@ -300,6 +326,17 @@ export default function JobBrief({ job, clientName, clientPractice, showInfo, me
               <button type="button" className="primary" disabled={busy || !ask.body.trim() || !ask.to} onClick={async () => { if (await post({ body: ask.body, to_id: ask.to }, askFile)) { setAsk({ ...ask, body: "" }); setAskFile(null); setAskOpen(false); say(`Query sent to ${personName(ask.to)}. Your timer stopped and the job is now Internal query`); } }}>Send internal query</button></div>
             <span className="note">{ask.to ? `Only ${personName(ask.to)} can respond. ` : "Only the person you pick can respond. "}Your timer stops and the job moves to Internal query until they answer.</span>
             </> : <>
+            {mail.ready && !cqManual && job.service === "bas" && basVars(job.period, job.due_date) ? <div className="note" style={{ marginBottom: 6 }}>
+              📄 {(() => { const li = inbound[inbound.length - 1]; const nr = !!lastOut && (!li || lastOut.created_at > li.created_at); return !li && !lastOut ? "Filled in with the standard BAS documents request" : nr ? "Filled in with the standard BAS follow-up, in the same email thread" : "The client has replied, so write your next question"; })()} for {basVars(job.period, job.due_date)!.quarter_label}. Change anything before you send.
+              {isMasterMe ? <> <button type="button" className="link" onClick={() => openBasEdit("bas_request")}>✎ Edit BAS request wording</button> · <button type="button" className="link" onClick={() => openBasEdit("bas_followup")}>✎ Edit follow-up wording</button></> : null}</div> : null}
+            {basEdit ? <div className="cqlock" style={{ display: "flex", flexDirection: "column", gap: 6 }}>
+              <b>{BAS_LABEL[basEdit.key]}: standard wording for every BAS job</b>
+              <span className="note">You can use {"{first_name}"}, {"{client}"}, {"{quarter_label}"} (e.g. Q2 FY2027), {"{period_start}"}, {"{period_end}"}, {"{due_date}"} and {"{send_by}"} (a week before the due date). The follow-up keeps the subject of the first email.</span>
+              {basEdit.key === "bas_request" ? <label className="f">Subject<input type="text" value={basEdit.subject} onChange={(e) => setBasEdit({ ...basEdit, subject: e.target.value })} /></label> : null}
+              <textarea rows={14} value={basEdit.body} onChange={(e) => setBasEdit({ ...basEdit, body: e.target.value })} />
+              <div className="row" style={{ justifyContent: "flex-end", gap: 8 }}><button type="button" onClick={() => setBasEdit(null)}>Cancel</button>
+                <button type="button" onClick={() => setBasEdit({ ...basEdit, subject: BAS_TEMPLATES[basEdit.key].subject, body: BAS_TEMPLATES[basEdit.key].body })}>Reset to standard</button>
+                <button type="button" className="primary" disabled={busy} onClick={saveBasEdit}>Save wording</button></div></div> : null}
             {mail.ready && !cqManual ? <>
             <label className="f">To<input id="q-mail-to" type="text" value={mail.to} placeholder="client@example.com" onChange={(e) => setMail({ ...mail, to: e.target.value })} /></label>
             <label className="f">Subject<input id="q-mail-subject" type="text" value={mail.subject} onChange={(e) => setMail({ ...mail, subject: e.target.value })} /></label>
