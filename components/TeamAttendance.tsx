@@ -57,7 +57,7 @@ export function MonthGrid({ month, people, days, leaves, entries, requests, leav
       <div style={{ overflowX: "auto" }}>
         <table>
           <thead><tr><th className="who">Staff</th>{ds.map((d) => <th key={d} className={`${dow(d) === 0 ? "sun" : ""}${d === today ? " today" : ""}`}><span>{Number(d.slice(8))}</span><small>{"SMTWTFS"[dow(d)]}</small></th>)}
-            {leaveOnly ? <th className="num">Leave</th> : <><th className="num">Days</th><th className="num">Hours</th><th className="num">Late</th><th className="num">Half</th><th className="num">Leave</th><th className="num" title="Timesheet hours on jobs out of hours logged in">On jobs</th><th className="num" title="Hours over 8h 15m a day">Extra hrs</th></>}</tr></thead>
+            {leaveOnly ? <><th className="num">Leave</th><th className="num" title="Days logged in and not on leave. A half day counts as ½">Worked</th></> : <><th className="num">Days</th><th className="num">Hours</th><th className="num">Late</th><th className="num">Half</th><th className="num">Leave</th><th className="num" title="Timesheet hours on jobs out of hours logged in">On jobs</th><th className="num" title="Hours over 8h 15m a day">Extra hrs</th></>}</tr></thead>
           <tbody>{people.map((p) => {
             const mine = days.filter((d) => d.user === p.id && d.date.startsWith(month));
             const h = mine.reduce((s, d) => s + d.h, 0);
@@ -73,7 +73,7 @@ export function MonthGrid({ month, people, days, leaves, entries, requests, leav
                     {c.cls && c.cls !== "sun" ? <button type="button" className={`sq ${c.cls}${on ? " on" : ""}`} title={`${who(p.id)} · ${fmtDate(d)}: ${c.tip}`} aria-label={`${who(p.id)} ${fmtDate(d)} ${c.tip}`}
                       onClick={(e) => { const r = e.currentTarget.getBoundingClientRect(); setPick(on ? null : { uid: p.id, date: d, x: Math.min(r.left, window.innerWidth - 290), y: r.bottom + 6 }); }}>{c.t}</button> : null}
                   </td>); })}
-                {leaveOnly ? <td className="num mono">{n1(lvDays)}</td> : <>
+                {leaveOnly ? <><td className="num mono">{n1(lvDays)}</td><td className="num mono"><b>{n1(mine.filter((d) => (d.first || d.h) && !d.leave).reduce((t, d) => t + (d.half ? 0.5 : 1), 0))}</b></td></> : <>
                   <td className="num mono">{mine.filter((d) => (d.first || d.h) && !d.leave).length}</td>
                   <td className="num mono">{n1(h)}</td>
                   <td className="num mono" style={{ color: mine.some((d) => d.late) ? "var(--danger)" : undefined }}>{mine.filter((d) => d.late).length}</td>
@@ -87,7 +87,7 @@ export function MonthGrid({ month, people, days, leaves, entries, requests, leav
       <div className="mlegend">
         {leaveOnly ? null : <><span><i className="sq ok" /> Present</span><span><i className="sq late" /> Late</span></>}
         <span><i className="sq half">½</i> Half day</span><span><i className="sq leave">L</i> Approved leave</span><span><i className="sq absent">!</i> Absent, no leave asked</span>
-        <span><i className="sq booked">L</i> Booked leave</span><span><i className="sq pend">?</i> Leave waiting for approval</span>{leaveOnly ? null : <span><i className="sq forgot">–</i> Forgot to log out</span>}
+        <span><i className="sq booked">L</i> Booked leave</span><span><i className="sq pend">?</i> Leave waiting for approval</span>{leaveOnly ? <span className="note">Worked = days logged in and not on leave, a half day counts as ½</span> : <span><i className="sq forgot">–</i> Forgot to log out</span>}
       </div>
       {pick ? <div className="daypop" style={{ left: pick.x, top: pick.y }} role="dialog" aria-label="Day detail">
         <div className="row" style={{ justifyContent: "space-between" }}><strong>{first(who(pick.uid))} · {new Date(`${pick.date}T00:00:00`).toLocaleDateString("en-AU", { weekday: "short", day: "numeric", month: "short" })}</strong><button type="button" className="link" aria-label="Close" onClick={() => setPick(null)}>✕</button></div>
