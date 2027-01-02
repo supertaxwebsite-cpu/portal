@@ -1,28 +1,29 @@
 /** Standard BAS document request emails for the client query on a BAS job.
  *  Master admins can change the wording (saved in email_templates as bas_request and bas_followup).
- *  {first_name}, {client}, {quarter_label}, {period_start}, {period_end}, {due_date} and {send_by} are filled in from the job. */
+ *  {first_name}, {client}, {quarter_label}, {quarter_long}, {period_months}, {period_words}, {period_start}, {period_end}, {due_date} and {send_by} are filled in from the job.
+ *  The Supertax signature (with "Kind Regards, Supertax Team") is added below by the server. */
 
 export const BAS_TEMPLATES = {
   bas_request: {
-    subject: "{client} - {quarter_label} BAS - documents required",
+    subject: "Documents required for your {quarter_label} BAS ({period_months})",
     body: `Hi {first_name},
 
 Hope you are doing well.
 
-Please provide the below documents to finalise your {quarter_label} BAS (quarter ending {period_end}):
+Please provide the documents below so we can finalise your {quarter_long} BAS ({period_words}).
 
-* Business bank statements from {period_start} to {period_end} in CSV and PDF format
+* Business bank statements from {period_start} to {period_end}, in both CSV and PDF
 * Business bank balances as at {period_end}
-* Asset information and supporting documents, if you acquired any assets during the quarter
-* Expense information and supporting documents, if any
+* Details and supporting documents for any assets purchased during the quarter
+* Details and supporting documents for any expenses
 * Loan documents, if any
 * ABN and address details for any contractors
 
-Please note that if the BAS is lodged after the due date because information is missing or delayed, the ATO may impose a failure to lodge on time penalty of up to $1,820, depending on the size of the entity and the length of the delay. We therefore recommend providing all required documents as soon as possible.
+The BAS is due on {due_date}. Please send the information as soon as possible to give us enough time to review and finalise it.
 
-The BAS is due on {due_date}. To give us enough time to review and finalise it, please send all the information by {send_by}, at least one week before the due date.
+Please note that if the BAS is lodged late because information is missing or delayed, the ATO may impose a failure to lodge on time penalty.
 
-Thank you.`,
+Thank you for your cooperation.`,
   },
   bas_followup: {
     subject: "",
@@ -30,11 +31,11 @@ Thank you.`,
 
 Hope you are doing well.
 
-Just following up on our previous email below regarding the documents required to finalise your {quarter_label} BAS.
+We are following up on our previous email about the documents required to finalise your {quarter_label} BAS ({period_words}).
 
-We have not yet received the requested information. Could you please review the email below and send the outstanding documents at your earliest convenience?
+We have not yet received the requested information. Could you please review the email below and send us the outstanding documents, or an update, at your earliest convenience?
 
-Please note that the BAS is due on {due_date}. To allow us enough time to prepare and lodge it before the due date, please send the information by {send_by}.
+The BAS is due on {due_date}. Please send the information as soon as possible so we have enough time to prepare and lodge it before the due date.
 
 Thank you for your cooperation.`,
   },
@@ -63,6 +64,8 @@ export function basVars(period: string, dueDate: string | null | undefined): Rec
   // A week before, moved back to the Friday if that falls on a weekend.
   const sendBy = new Date(due.getTime() - 7 * 864e5);
   while (sendBy.getUTCDay() === 0 || sendBy.getUTCDay() === 6) sendBy.setUTCDate(sendBy.getUTCDate() - 1);
-  return { quarter_label: `Q${q} FY${fy}`, period_start: dmy(start), period_end: dmy(end), due_date: long(due), send_by: long(sendBy) };
+  const mon = (d: Date) => d.toLocaleDateString("en-AU", { month: "long", timeZone: "UTC" });
+  const dMon = (d: Date) => d.toLocaleDateString("en-AU", { day: "numeric", month: "long", timeZone: "UTC" });
+  return { quarter_long: `Quarter ${q} FY${fy}`, period_months: `${mon(start)} to ${mon(end)} ${end.getUTCFullYear()}`, period_words: `${dMon(start)} to ${dMon(end)} ${end.getUTCFullYear()}`, quarter_label: `Q${q} FY${fy}`, period_start: dmy(start), period_end: dmy(end), due_date: long(due), send_by: long(sendBy) };
 }
 export const fillVars = (s: string, v: Record<string, string>) => s.replace(/\{(\w+)\}/g, (x, k: string) => (k in v ? v[k] : x));
